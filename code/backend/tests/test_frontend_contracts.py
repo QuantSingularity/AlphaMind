@@ -112,12 +112,10 @@ def test_strategy_equity_curve_contract():
     r = client.get(f"/api/v1/strategies/{strat['id']}/equity-curve")
     assert r.status_code == 200, r.text
     body = r.json()
-    _assert_fields(body, ["equityCurve"], "equity-curve")
-    _assert_fields(
-        _first(body["equityCurve"], "equityCurve"),
-        ["day", "value", "benchmark"],
-        "equity-curve point",
-    )
+    _assert_fields(body, ["equityCurve", "basis"], "equity-curve")
+    # No invented curve (Task 8): empty until a backtest measures one.
+    assert body["equityCurve"] == []
+    assert body["basis"].startswith("Not yet measured")
 
 
 # ── Risk ─────────────────────────────────────────────────────────────────--

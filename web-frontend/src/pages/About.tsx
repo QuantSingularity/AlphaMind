@@ -2,38 +2,42 @@ import type React from "react";
 import { Link } from "react-router-dom";
 import { SectionHeading } from "../components/ui";
 
+// The parts of the project (there is no staffed team behind it).
 const teamMembers = [
   {
-    role: "Quantitative Research Lead",
-    focus: "ML model architecture and alpha generation",
+    role: "Research library",
+    focus: "ML, RL and quant modules in code/ai_models and code/backend",
   },
   {
-    role: "Execution Engineer",
-    focus: "Low-latency systems and smart order routing",
+    role: "Backend API",
+    focus: "FastAPI service: accounts, paper portfolios, backtests, risk",
   },
   {
-    role: "Risk Analyst",
-    focus: "Portfolio risk, stress testing, and VaR modeling",
+    role: "Web and mobile apps",
+    focus: "React dashboard and React Native app on the same API",
   },
   {
-    role: "Data Engineer",
-    focus: "Alternative data pipelines and real-time feeds",
+    role: "Market data",
+    focus: "Delayed Yahoo Finance prices, labelled with their source",
   },
 ];
 
 const stack = [
   {
     category: "AI / ML",
-    items: ["PyTorch", "TensorFlow", "Scikit-learn", "Hugging Face"],
+    items: ["PyTorch", "TensorFlow / Keras", "Stable-Baselines3", "PyMC"],
   },
-  { category: "Backend", items: ["Python 3.10+", "Flask", "Celery", "Redis"] },
+  {
+    category: "Backend",
+    items: ["Python", "FastAPI", "SQLAlchemy", "Alembic"],
+  },
   {
     category: "Frontend",
     items: ["React 19", "TypeScript", "Tailwind CSS", "Recharts"],
   },
   {
     category: "Infrastructure",
-    items: ["Docker", "PostgreSQL", "Apache Kafka", "Prometheus"],
+    items: ["Docker", "SQLite / PostgreSQL", "yfinance", "GitHub Actions"],
   },
 ];
 
@@ -57,8 +61,8 @@ export const About: React.FC = () => {
     <div className="mx-auto max-w-6xl space-y-12 px-6 py-12">
       <SectionHeading
         eyebrow="About"
-        title="Institutional quant trading, powered by AI"
-        subtitle="AlphaMind blends alternative data, machine learning, and disciplined execution to pursue durable, risk-adjusted returns."
+        title="Open-source quant research and paper trading"
+        subtitle="AlphaMind brings market data, machine-learning research modules and a simulated trading desk into one project."
       />
 
       <section className="am-card p-8">
@@ -66,16 +70,16 @@ export const About: React.FC = () => {
           Our mission
         </h2>
         <p className="mt-4 leading-relaxed text-ink-muted">
-          AlphaMind is an institutional-grade quantitative trading system that
-          combines cutting-edge alternative data sources, advanced machine
-          learning algorithms, and high-frequency execution strategies to
-          achieve superior risk-adjusted returns in financial markets.
+          AlphaMind is an open-source quantitative research and paper-trading
+          platform. You can backtest strategies on real daily prices, study
+          machine-learning and reinforcement-learning models, and trade a
+          simulated portfolio at delayed market prices. It does not connect to a
+          broker and does not trade real money.
         </p>
         <p className="mt-4 leading-relaxed text-ink-muted">
-          By leveraging Temporal Fusion Transformers, reinforcement learning,
-          and real-time alternative data processing, AlphaMind continuously
-          adapts to market regimes and discovers alpha where traditional methods
-          fall short.
+          Every result it shows names its data source, and figures it cannot
+          measure are marked N/A. The README lists which features work end to
+          end and which are still research modules.
         </p>
         <div className="mt-6">
           <Link to="/documentation" className="am-btn am-btn-ghost">
@@ -86,7 +90,7 @@ export const About: React.FC = () => {
 
       <section>
         <h2 className="mb-6 font-display text-2xl font-semibold text-ink">
-          Core team
+          What is in the project
         </h2>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {teamMembers.map((member) => (

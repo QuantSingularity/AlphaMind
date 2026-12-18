@@ -27,15 +27,15 @@ const sections = [
     content: [
       {
         heading: "TFT Alpha Strategy",
-        body: "Uses Temporal Fusion Transformers for multi-horizon price forecasting. Configurable lookback windows, attention heads, and forecast horizons.",
+        body: "A transformer forecaster (code/ai_models/forecasting) predicts next-day returns from a window of past returns. The ml_alpha backtest trains it on synthetic prices.",
       },
       {
         heading: "RL Portfolio Optimizer",
-        body: "Proximal Policy Optimization (PPO) agent that learns dynamic portfolio weights. Reward function balances Sharpe ratio against drawdown penalties.",
+        body: "A DDPG agent (or PPO, when Stable-Baselines3 is installed) learns portfolio weights in a simulated trading environment. Used by rl_agent backtests.",
       },
       {
         heading: "Hybrid ML Strategy",
-        body: "Ensemble approach combining TFT signals with RL position sizing and sentiment scores from alternative data. Achieves the highest risk-adjusted returns in backtests.",
+        body: "A research idea combining forecaster signals, RL position sizing and sentiment scores. Not implemented as a strategy and not measured.",
       },
     ],
   },
@@ -45,15 +45,15 @@ const sections = [
     content: [
       {
         heading: "Satellite Imagery",
-        body: "Processes parking lot occupancy, shipping traffic, and agricultural data from satellite providers. Used to generate lead indicators for retail and commodity sectors.",
+        body: "Research module for satellite-derived signals such as parking-lot occupancy and shipping traffic. No satellite data provider is connected.",
       },
       {
         heading: "SEC Filings",
-        body: "Real-time monitoring of 8-K, 10-K, and 13-F filings. NLP pipeline extracts sentiment, forward-looking statements, and unusual disclosures.",
+        body: "Research module with parsers for 8-K, 10-K and 13-F filings and an NLP pipeline for sentiment and forward-looking statements. Not connected to a live filing feed.",
       },
       {
         heading: "Social Sentiment",
-        body: "Aggregates Reddit, Twitter/X, and StockTwits mentions. BERT-based classifier produces per-ticker sentiment scores updated every 5 minutes.",
+        body: "Research module for per-ticker sentiment from social posts. No social media feed is connected.",
       },
     ],
   },
@@ -63,15 +63,15 @@ const sections = [
     content: [
       {
         heading: "Value at Risk (VaR)",
-        body: "Bayesian VaR with regime adjustments. Switches between normal, trending, and crisis regimes using Hidden Markov Models.",
+        body: "The Risk page reports historical one-day 95% VaR and CVaR, measured from a year of daily closes of your holdings. A Bayesian, regime-switching VaR exists as a research module.",
       },
       {
         heading: "Stress Testing",
-        body: "Pre-built scenarios include 2008 Financial Crisis, COVID-19 crash, and custom user-defined shocks. Reports P&L impact and factor exposures.",
+        body: "Applies historical market falls (2008, COVID-19, 2022 and others) one for one to the current value of your holdings and reports the P&L impact.",
       },
       {
         heading: "Position Limits",
-        body: "Configurable per-ticker, per-sector, and total gross/net exposure limits. Breaches are flagged in real-time and orders are blocked automatically.",
+        body: "Not implemented yet. Paper orders are checked only for available cash and shares (no short selling).",
       },
     ],
   },
@@ -81,17 +81,17 @@ const sections = [
     content: [
       {
         heading: "Authentication",
-        body: "All endpoints require a Bearer token in the Authorization header. Tokens are issued via POST /api/auth/token.",
+        body: "All data endpoints require a Bearer token in the Authorization header. Get one from POST /api/auth/login or POST /api/auth/register.",
         isCode: false,
       },
       {
         heading: "Strategies Endpoints",
-        body: `GET    /api/strategies          # List all strategies\nPOST   /api/strategies          # Create strategy\nGET    /api/strategies/:id      # Get strategy\nPUT    /api/strategies/:id      # Update strategy\nDELETE /api/strategies/:id      # Delete strategy\nPOST   /api/strategies/:id/activate`,
+        body: `GET    /api/v1/strategies/         # List strategies\nPOST   /api/v1/strategies/         # Create a strategy\nGET    /api/v1/strategies/{id}     # One strategy\nPATCH  /api/v1/strategies/{id}     # Update a strategy\nDELETE /api/v1/strategies/{id}     # Delete a strategy\nPOST   /api/v1/strategies/{id}/activate`,
         isCode: true,
       },
       {
         heading: "Portfolio Endpoints",
-        body: `GET /api/portfolio        # Portfolio overview\nGET /api/positions        # All open positions\nPOST /api/positions/:id/close`,
+        body: `GET  /api/v1/portfolio/                      # Your portfolio\nGET  /api/v1/portfolio/positions             # Open positions\nPOST /api/v1/portfolio/positions/{id}/close  # Sell at the latest price`,
         isCode: true,
       },
     ],

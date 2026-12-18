@@ -27,15 +27,16 @@ class Strategy(Base):
     # Serialised JSON blob - strategy-specific hyper-parameters
     parameters_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
 
-    # Performance metrics (refreshed by strategy service)
-    sharpe_ratio: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
-    max_drawdown: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
-    profit_factor: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
-    win_rate: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
-    total_return: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
-    volatility: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
-    alpha: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
-    beta: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
+    # Performance metrics: empty until a backtest of this strategy completes
+    # (complete_backtest copies its results here). Never seeded or guessed.
+    sharpe_ratio: Mapped[float | None] = mapped_column(Float, nullable=True)
+    max_drawdown: Mapped[float | None] = mapped_column(Float, nullable=True)
+    profit_factor: Mapped[float | None] = mapped_column(Float, nullable=True)
+    win_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
+    total_return: Mapped[float | None] = mapped_column(Float, nullable=True)
+    volatility: Mapped[float | None] = mapped_column(Float, nullable=True)
+    alpha: Mapped[float | None] = mapped_column(Float, nullable=True)
+    beta: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

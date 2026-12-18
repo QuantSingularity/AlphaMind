@@ -22,6 +22,14 @@ import {
 import { useStrategyEquityCurve } from "../hooks/useStrategies";
 import { useChartPalette, chartTooltipStyle } from "../hooks/useChartPalette";
 
+// Strategy figures are null until a backtest measures them: show N/A.
+const numOrNA = (v: number | null | undefined) =>
+  v == null ? "N/A" : v.toFixed(2);
+const pctOrNA = (v: number | null | undefined) =>
+  v == null ? "N/A" : formatPercentage(v);
+const drawdownOrNA = (v: number | null | undefined) =>
+  v == null ? "N/A" : `-${formatPercentage(Math.abs(v))}`;
+
 // ── Rolling metrics derived deterministically from equity curve ────────────
 function buildRollingMetrics(
   curve: { day: number; value: number; benchmark: number }[],
@@ -114,22 +122,22 @@ const StrategyDetail: React.FC<{
                 {[
                   {
                     label: "Total Return",
-                    value: formatPercentage(strategy.performance.totalReturn),
+                    value: pctOrNA(strategy.performance.totalReturn),
                     color: "text-pos",
                   },
                   {
                     label: "Sharpe",
-                    value: strategy.performance.sharpeRatio.toFixed(2),
+                    value: numOrNA(strategy.performance.sharpeRatio),
                     color: "text-brand",
                   },
                   {
                     label: "Max DD",
-                    value: `-${formatPercentage(Math.abs(strategy.performance.maxDrawdown))}`,
+                    value: drawdownOrNA(strategy.performance.maxDrawdown),
                     color: "text-neg",
                   },
                   {
                     label: "Alpha",
-                    value: formatPercentage(strategy.performance.alpha),
+                    value: pctOrNA(strategy.performance.alpha),
                     color: "text-purple-700",
                   },
                 ].map((m) => (
@@ -402,23 +410,21 @@ export const Strategies: React.FC = () => {
                   <tr key={s.id} className="hover:bg-surface-2">
                     <td className="px-4 py-3 font-medium text-ink">{s.name}</td>
                     <td className="px-4 py-3 text-brand font-semibold">
-                      {s.performance.sharpeRatio.toFixed(2)}
+                      {numOrNA(s.performance.sharpeRatio)}
                     </td>
                     <td className="px-4 py-3 text-pos">
-                      {formatPercentage(s.performance.totalReturn)}
+                      {pctOrNA(s.performance.totalReturn)}
                     </td>
                     <td className="px-4 py-3 text-neg">
-                      -{formatPercentage(Math.abs(s.performance.maxDrawdown))}
+                      {drawdownOrNA(s.performance.maxDrawdown)}
                     </td>
                     <td className="px-4 py-3">
-                      {formatPercentage(s.performance.winRate)}
+                      {pctOrNA(s.performance.winRate)}
                     </td>
                     <td className="px-4 py-3">
-                      {formatPercentage(s.performance.alpha)}
+                      {pctOrNA(s.performance.alpha)}
                     </td>
-                    <td className="px-4 py-3">
-                      {s.performance.beta.toFixed(2)}
-                    </td>
+                    <td className="px-4 py-3">{numOrNA(s.performance.beta)}</td>
                     <td className="px-4 py-3">
                       <span
                         className={`px-2 py-0.5 rounded-full text-xs font-medium ${s.status === "active" ? "bg-pos-soft text-pos" : "bg-surface-2 text-ink-muted"}`}
@@ -511,19 +517,19 @@ const StrategyCard: React.FC<{
           {[
             {
               label: "Sharpe",
-              value: strategy.performance.sharpeRatio.toFixed(2),
+              value: numOrNA(strategy.performance.sharpeRatio),
             },
             {
               label: "Return",
-              value: formatPercentage(strategy.performance.totalReturn),
+              value: pctOrNA(strategy.performance.totalReturn),
             },
             {
               label: "Max DD",
-              value: `-${formatPercentage(Math.abs(strategy.performance.maxDrawdown))}`,
+              value: drawdownOrNA(strategy.performance.maxDrawdown),
             },
             {
               label: "Win %",
-              value: formatPercentage(strategy.performance.winRate),
+              value: pctOrNA(strategy.performance.winRate),
             },
           ].map((m) => (
             <div key={m.label} className="bg-surface-2 rounded p-2">

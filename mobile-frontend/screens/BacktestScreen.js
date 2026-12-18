@@ -19,6 +19,9 @@ const formatCurrency = (n) =>
 const pct = (n) =>
   `${Number(n ?? 0) >= 0 ? "+" : ""}${Number(n ?? 0).toFixed(2)}%`;
 
+// Null means "not measurable" (for example no completed trades): N/A.
+const num = (v) => (v == null ? "N/A" : Number(v).toFixed(2));
+
 export default function BacktestScreen() {
   const theme = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
@@ -88,27 +91,30 @@ export default function BacktestScreen() {
         },
         {
           label: "Sharpe",
-          value: Number(result.sharpeRatio ?? 0).toFixed(2),
+          value: num(result.sharpeRatio),
           tone: "neutral",
         },
         {
           label: "Sortino",
-          value: Number(result.sortinoRatio ?? 0).toFixed(2),
+          value: num(result.sortinoRatio),
           tone: "neutral",
         },
         {
           label: "Max Drawdown",
-          value: `${(Number(result.maxDrawdown ?? 0) * 100).toFixed(1)}%`,
+          value: `-${(Number(result.maxDrawdown ?? 0) * 100).toFixed(1)}%`,
           tone: "neg",
         },
         {
           label: "Win Rate",
-          value: `${(Number(result.winRate ?? 0) * 100).toFixed(1)}%`,
+          value:
+            result.winRate == null
+              ? "N/A"
+              : `${(Number(result.winRate) * 100).toFixed(1)}%`,
           tone: "neutral",
         },
         {
           label: "Profit Factor",
-          value: Number(result.profitFactor ?? 0).toFixed(2),
+          value: num(result.profitFactor),
           tone: "neutral",
         },
         {

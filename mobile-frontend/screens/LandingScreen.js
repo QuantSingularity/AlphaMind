@@ -2,30 +2,36 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";
 import { SafeAreaView } from "react-native-safe-area-context";
 import ThemeToggle from "../components/ThemeToggle";
+import { BACKTEST_RESULTS } from "../constants/backtestResults";
 
 const FEATURES = [
   {
     title: "Alternative Data",
-    body: "Satellite, filings, and social signals fused into tradable features.",
+    body: "Research modules for satellite, filing and sentiment signals.",
   },
   {
     title: "Quant Research",
-    body: "Temporal Fusion Transformers and reinforcement learning at the core.",
+    body: "Backtests on real daily prices, plus transformer and RL research models.",
   },
   {
-    title: "Execution Engine",
-    body: "Low-latency, cost-aware order routing across venues.",
+    title: "Paper Trading",
+    body: "Simulated MARKET, LIMIT and STOP orders. No broker, no real money.",
   },
   {
     title: "Risk Management",
-    body: "Regime-aware VaR, stress testing, and live exposure limits.",
+    body: "VaR, CVaR and drawdown measured from a year of daily closes.",
   },
 ];
 
+// Real momentum backtest on SPY (constants/backtestResults.js).
+const momentum = BACKTEST_RESULTS.find((r) => r.strategy === "Momentum");
 const STATS = [
-  { label: "Sharpe", value: "2.4" },
-  { label: "Max DD", value: "9%" },
-  { label: "Profit Factor", value: "4.1" },
+  { label: "Momentum Sharpe", value: momentum.sharpeRatio.toFixed(2) },
+  { label: "Max DD", value: `-${(momentum.maxDrawdown * 100).toFixed(1)}%` },
+  {
+    label: "SPY 2021-2025",
+    value: `+${(momentum.totalReturn * 100).toFixed(1)}%`,
+  },
 ];
 
 export default function LandingScreen({ navigation }) {
@@ -43,14 +49,14 @@ export default function LandingScreen({ navigation }) {
             <Text style={styles.logoLetter}>α</Text>
           </View>
           <Text style={styles.brand}>AlphaMind</Text>
-          <Text style={styles.badge}>Institutional-grade · Quant AI</Text>
+          <Text style={styles.badge}>Quant research · Paper trading</Text>
           <Text style={styles.headline}>
-            Where alternative data becomes durable alpha
+            Where market data becomes testable strategies
           </Text>
           <Text style={styles.sub}>
-            A quantitative trading system pairing machine learning, alternative
-            data, and high-frequency execution for desks that measure edge in
-            basis points.
+            A quantitative research and paper-trading platform: backtests on
+            real daily prices, machine-learning research modules and a simulated
+            trading desk. No real money, no broker.
           </Text>
 
           <View style={styles.ctaGroup}>
@@ -85,7 +91,7 @@ export default function LandingScreen({ navigation }) {
 
         <View style={styles.section}>
           <Text style={styles.eyebrow}>Capabilities</Text>
-          <Text style={styles.sectionTitle}>Four engines, one edge</Text>
+          <Text style={styles.sectionTitle}>Four areas, one workspace</Text>
           <View style={styles.featureGrid}>
             {FEATURES.map((f) => (
               <View key={f.title} style={styles.featureCard}>

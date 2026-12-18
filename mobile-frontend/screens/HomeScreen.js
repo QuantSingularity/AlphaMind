@@ -5,39 +5,22 @@ import { useDispatch, useSelector } from "react-redux";
 import KPICard from "../components/KPICard";
 import LoadingSpinner from "../components/LoadingSpinner";
 import ThemeToggle from "../components/ThemeToggle";
+import {
+  BACKTEST_INSTRUMENT,
+  BACKTEST_PERIOD,
+  BACKTEST_RESULTS,
+} from "../constants/backtestResults";
 import { fetchPortfolio } from "../store/slices/portfolioSlice";
 
-// Performance metrics matching web Home.tsx
-const performanceMetrics = [
-  {
-    strategy: "TFT Alpha",
-    sharpeRatio: 2.1,
-    maxDD: "12%",
-    profitFactor: 3.4,
-    winRate: "62%",
-  },
-  {
-    strategy: "RL Portfolio",
-    sharpeRatio: 1.8,
-    maxDD: "15%",
-    profitFactor: 2.9,
-    winRate: "58%",
-  },
-  {
-    strategy: "Hybrid Approach",
-    sharpeRatio: 2.4,
-    maxDD: "9%",
-    profitFactor: 4.1,
-    winRate: "65%",
-  },
-  {
-    strategy: "Sentiment-Enhanced",
-    sharpeRatio: 2.2,
-    maxDD: "11%",
-    profitFactor: 3.7,
-    winRate: "63%",
-  },
-];
+// Real backtest results (see constants/backtestResults.js), same as web Home.
+const pct = (v) => `${v > 0 ? "+" : ""}${(v * 100).toFixed(1)}%`;
+const performanceMetrics = BACKTEST_RESULTS.map((r) => ({
+  strategy: r.strategy,
+  totalReturn: pct(r.totalReturn),
+  sharpeRatio: r.sharpeRatio.toFixed(2),
+  maxDD: `-${(r.maxDrawdown * 100).toFixed(1)}%`,
+  trips: String(r.completedTrades),
+}));
 
 export default function HomeScreen() {
   const theme = useTheme();
@@ -346,7 +329,7 @@ export default function HomeScreen() {
           Trading <Text style={styles.titleAccent}>Dashboard</Text>
         </Text>
         <Text style={styles.subtitleText}>
-          Real-time quantitative trading overview
+          Paper portfolio at delayed market prices
         </Text>
       </View>
 
@@ -365,18 +348,19 @@ export default function HomeScreen() {
       {/* Performance Metrics Table - matches web table section */}
       <View style={styles.sectionAlt}>
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Performance</Text>
+          <Text style={styles.sectionTitle}>Backtests on real prices</Text>
           <Text style={styles.sectionSubtitle}>
-            Historical backtesting results across different strategies
+            {BACKTEST_INSTRUMENT} daily closes, {BACKTEST_PERIOD}. Past results
+            do not predict future returns.
           </Text>
         </View>
         <View style={styles.tableContainer}>
           <View style={styles.tableHeader}>
             <Text style={[styles.tableHeaderCell, styles.col1]}>Strategy</Text>
-            <Text style={[styles.tableHeaderCell, styles.col2]}>Sharpe</Text>
-            <Text style={[styles.tableHeaderCell, styles.col3]}>Max DD</Text>
-            <Text style={[styles.tableHeaderCell, styles.col4]}>Profit F.</Text>
-            <Text style={[styles.tableHeaderCell, styles.col5]}>Win %</Text>
+            <Text style={[styles.tableHeaderCell, styles.col2]}>Return</Text>
+            <Text style={[styles.tableHeaderCell, styles.col3]}>Sharpe</Text>
+            <Text style={[styles.tableHeaderCell, styles.col4]}>Max DD</Text>
+            <Text style={[styles.tableHeaderCell, styles.col5]}>Trips</Text>
           </View>
           {performanceMetrics.map((metric, i) => (
             <View
@@ -390,16 +374,16 @@ export default function HomeScreen() {
                 {metric.strategy}
               </Text>
               <Text style={[styles.tableCell, styles.col2]}>
-                {metric.sharpeRatio}
+                {metric.totalReturn}
               </Text>
               <Text style={[styles.tableCell, styles.col3]}>
-                {metric.maxDD}
+                {metric.sharpeRatio}
               </Text>
               <Text style={[styles.tableCell, styles.col4]}>
-                {metric.profitFactor}
+                {metric.maxDD}
               </Text>
               <Text style={[styles.tableCell, styles.col5]}>
-                {metric.winRate}
+                {metric.trips}
               </Text>
             </View>
           ))}

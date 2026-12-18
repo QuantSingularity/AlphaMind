@@ -12,15 +12,16 @@ export interface Strategy {
   updatedAt: string;
 }
 
+/** Figures from the strategy's latest completed backtest; null until one runs. */
 export interface StrategyPerformance {
-  sharpeRatio: number;
-  maxDrawdown: number;
-  profitFactor: number;
-  winRate: number;
-  totalReturn: number;
-  volatility: number;
-  alpha: number;
-  beta: number;
+  sharpeRatio: number | null;
+  maxDrawdown: number | null;
+  profitFactor: number | null;
+  winRate: number | null;
+  totalReturn: number | null;
+  volatility: number | null;
+  alpha: number | null;
+  beta: number | null;
 }
 
 export interface StrategyParameters {

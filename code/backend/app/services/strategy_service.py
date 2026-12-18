@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import json
 import logging
-import random
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List
@@ -54,46 +53,18 @@ class StrategyService:
     async def get_equity_curve(
         self, strategy_id: str, days: int = 90
     ) -> Dict[str, Any] | None:
-        """Build a deterministic equity curve for a strategy.
-
-        The curve is derived from the strategy's stored performance metrics
-        (total return / volatility) using a per-strategy seed so the result is
-        stable across requests. Returns the shape the web client expects:
-        ``{"strategyId": ..., "equityCurve": [{"day", "value", "benchmark"}]}``.
-        """
+        """A strategy has no stored equity curve: it used to be drawn from
+        random numbers around the seeded figures. Run a backtest
+        (POST /api/v1/backtest/) for a real curve. Returns an empty curve and
+        says so; ``days`` is kept for API compatibility."""
         s = await self._strategy_repo.get(strategy_id)
         if not s:
             return None
-
-        total_return = float(getattr(s, "total_return", 0.0) or 0.0)
-        volatility = float(getattr(s, "volatility", 0.1) or 0.1)
-        beta = float(getattr(s, "beta", 1.0) or 1.0)
-
-        rng = random.Random(strategy_id)
-        # Per-period drift so the curve ends near the stored total return.
-        drift = total_return / days if days else 0.0
-        daily_vol = volatility / (days**0.5) if days else 0.0
-        # Benchmark grows at a flat market rate, scaled down by the strategy beta.
-        bench_drift = (0.08 / days) if days else 0.0
-
-        value = 100.0
-        benchmark = 100.0
-        curve: List[Dict[str, Any]] = [
-            {"day": 0, "value": round(value, 2), "benchmark": round(benchmark, 2)}
-        ]
-        for day in range(1, days + 1):
-            value *= 1 + drift + rng.gauss(0, daily_vol)
-            benchmark *= (
-                1 + bench_drift + rng.gauss(0, daily_vol * 0.6 / max(beta, 0.1))
-            )
-            curve.append(
-                {
-                    "day": day,
-                    "value": round(value, 2),
-                    "benchmark": round(benchmark, 2),
-                }
-            )
-        return {"strategyId": strategy_id, "equityCurve": curve}
+        return {
+            "strategyId": strategy_id,
+            "equityCurve": [],
+            "basis": "Not yet measured: run a backtest for an equity curve",
+        }
 
     async def create_strategy(
         self,
@@ -109,14 +80,6 @@ class StrategyService:
             strategy_type=strategy_type,
             parameters_json=json.dumps(parameters or {}),
             status="paused",
-            sharpe_ratio=0.0,
-            max_drawdown=0.0,
-            profit_factor=0.0,
-            win_rate=0.0,
-            total_return=0.0,
-            volatility=0.0,
-            alpha=0.0,
-            beta=1.0,
         )
         return self._strategy_to_dict(strategy)
 
@@ -199,6 +162,16 @@ class StrategyService:
             win_rate=win_rate,
             completed_at=datetime.now(timezone.utc),
         )
+        if updated is not None:
+            # The strategy card shows its latest measured backtest (synthetic
+            # prices in the API). Figures a backtest does not produce stay empty.
+            await self._strategy_repo.update(
+                updated.strategy_id,
+                sharpe_ratio=sharpe_ratio,
+                max_drawdown=max_drawdown,
+                win_rate=win_rate,
+                total_return=total_return,
+            )
         return self._backtest_to_dict(updated) if updated else None
 
     async def mark_backtest_running(self, backtest_id: str) -> Dict[str, Any] | None:
