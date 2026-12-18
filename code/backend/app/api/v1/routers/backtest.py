@@ -18,8 +18,17 @@ data).
 import uuid
 from typing import Optional, List
 
-from app.services import StrategyService, get_strategy_service
-from app.services.backtest_runner import run_backtest_detailed
+import pandas as pd
+from app.services import (
+    StrategyService,
+    get_market_data_service,
+    get_strategy_service,
+)
+from app.services.backtest_runner import (
+    run_backtest_detailed,
+    run_rule_based_on_prices,
+)
+from app.services.market_data_service import MarketDataError, MarketDataService
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
@@ -77,15 +86,41 @@ class BacktestResult(BaseModel):
     bestMonth: Optional[float] = None
     worstMonth: Optional[float] = None
     equityCurve: List[EquityPoint] = []
+    # Instrument and price source; rl_agent and ml_alpha still simulate.
+    symbol: Optional[str] = None
+    priceSource: Optional[str] = None
 
 
 _BACKTEST_STORE: List[dict] = []
+
+
+async def _daily_prices(market: MarketDataService, symbol: str, start: str, end: str):
+    """Daily bars for start..end from the market data feed, as a DataFrame
+    with a DatetimeIndex, plus a label of where they came from."""
+    start_d, end_d = pd.Timestamp(start), pd.Timestamp(end)
+    if end_d <= start_d:
+        raise ValueError("endDate must be after startDate")
+    days = (pd.Timestamp.now().normalize() - start_d).days + 5
+    bars = await market.get_ohlcv(symbol, days=max(days, 10))
+    frame = pd.DataFrame(bars)
+    if frame.empty:
+        raise ValueError(f"No price history for {symbol}")
+    frame.index = pd.to_datetime(frame["timestamp"].str[:10])
+    frame = frame[(frame.index >= start_d) & (frame.index <= end_d)]
+    if len(frame) < 30:
+        raise ValueError(
+            f"Only {len(frame)} trading days of {symbol} in that range; need 30"
+        )
+    first = frame.iloc[0]
+    source = f"{first['source']} ({first['dataType']})"
+    return frame[["open", "high", "low", "close", "volume"]].astype(float), source
 
 
 @router.post("/", response_model=BacktestResult, status_code=201)
 async def run_backtest(
     payload: BacktestRequest,
     svc: StrategyService = Depends(get_strategy_service),
+    market: MarketDataService = Depends(get_market_data_service),
 ):
     """Run a backtest for a strategy.
 
@@ -99,15 +134,34 @@ async def run_backtest(
     if strategy is None:
         raise HTTPException(status_code=404, detail="Strategy not found")
 
+    price_info = {"symbol": None, "priceSource": "synthetic (simulated prices)"}
     try:
-        metrics = run_backtest_detailed(
-            strategy_type=strategy["type"],
-            parameters=strategy["parameters"],
-            start_date=payload.startDate,
-            end_date=payload.endDate,
-            initial_capital=payload.initialCapital,
-        )
-    except ValueError as exc:
+        if strategy["type"] in ("momentum", "mean_reversion"):
+            # Rule-based strategies run on the market data feed's daily
+            # closes (delayed Yahoo Finance; labelled synthetic if the feed
+            # falls back), not on generated prices.
+            symbol = str(strategy["parameters"].get("symbol") or payload.benchmark)
+            prices, source = await _daily_prices(
+                market, symbol, payload.startDate, payload.endDate
+            )
+            out = run_rule_based_on_prices(
+                strategy["type"],
+                strategy["parameters"],
+                prices,
+                payload.initialCapital,
+                symbol=symbol,
+            )
+            metrics = out["stats"]
+            price_info = {"symbol": symbol, "priceSource": source}
+        else:
+            metrics = run_backtest_detailed(
+                strategy_type=strategy["type"],
+                parameters=strategy["parameters"],
+                start_date=payload.startDate,
+                end_date=payload.endDate,
+                initial_capital=payload.initialCapital,
+            )
+    except (ValueError, MarketDataError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     result = {
@@ -117,6 +171,7 @@ async def run_backtest(
         "endDate": payload.endDate,
         "initialCapital": payload.initialCapital,
         **metrics,
+        **price_info,
     }
     _BACKTEST_STORE.append(result)
     return result

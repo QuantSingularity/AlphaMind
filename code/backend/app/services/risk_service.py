@@ -160,14 +160,14 @@ class RiskService:
 
         return [
             {"metric": "Market Risk", "value": scaled(m["var"], 3.0)},
-            {"metric": "Liquidity Risk", "value": 28},
+            {"metric": "Liquidity Risk", "value": None},  # not measured
             {
                 "metric": "Concentration",
                 "value": None if hhi is None else round(hhi * 100, 1),
             },
             {"metric": "Leverage", "value": 0},
             {"metric": "Tail Risk", "value": scaled(m["cvar"], 5.0)},
-            {"metric": "Counterparty", "value": 12},
+            {"metric": "Counterparty", "value": None},  # not measured
         ]
 
     # ------------------------------------------------------------------

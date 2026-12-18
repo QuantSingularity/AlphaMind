@@ -1,7 +1,9 @@
 import datetime
 import os
 import secrets
+import time
 import uuid
+from collections import defaultdict, deque
 from typing import Any, Dict, Optional
 
 import bcrypt
@@ -214,6 +216,48 @@ async def register(
     )
 
 
+class LoginRateLimiter:
+    """Refuse logins for an account after too many failures in a window
+    (LOGIN_MAX_ATTEMPTS, default 5, per LOGIN_WINDOW_SECONDS, default 900).
+    In memory, per process: enough for one server; a shared store would be
+    needed behind several."""
+
+    def __init__(self, clock=time.monotonic) -> None:
+        self._clock = clock
+        self._failures: Dict[str, deque] = defaultdict(deque)
+
+    @staticmethod
+    def _limits() -> tuple[int, float]:
+        return (
+            int(os.getenv("LOGIN_MAX_ATTEMPTS", "5")),
+            float(os.getenv("LOGIN_WINDOW_SECONDS", "900")),
+        )
+
+    def _recent(self, key: str) -> deque:
+        _, window = self._limits()
+        q = self._failures[key]
+        while q and self._clock() - q[0] > window:
+            q.popleft()
+        return q
+
+    def retry_after(self, key: str) -> Optional[int]:
+        """Seconds until the next attempt is allowed, or None if allowed."""
+        limit, window = self._limits()
+        q = self._recent(key)
+        if len(q) < limit:
+            return None
+        return max(1, int(window - (self._clock() - q[0])))
+
+    def failed(self, key: str) -> None:
+        self._recent(key).append(self._clock())
+
+    def succeeded(self, key: str) -> None:
+        self._failures.pop(key, None)
+
+
+login_limiter = LoginRateLimiter()
+
+
 @router.post("/login")
 async def login(
     request: LoginRequest, session: AsyncSession = Depends(get_db)
@@ -224,7 +268,24 @@ async def login(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Either email or username is required",
         )
-    return await get_auth_system().login_user(session, identifier, request.password)
+    key = identifier.strip().lower()
+    wait = login_limiter.retry_after(key)
+    if wait is not None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many failed logins; try again in {wait} seconds",
+            headers={"Retry-After": str(wait)},
+        )
+    try:
+        result = await get_auth_system().login_user(
+            session, identifier, request.password
+        )
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_401_UNAUTHORIZED:
+            login_limiter.failed(key)
+        raise
+    login_limiter.succeeded(key)
+    return result
 
 
 @router.post("/demo")

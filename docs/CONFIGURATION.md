@@ -13,6 +13,9 @@ AlphaMind is configured through environment variables. Defaults let the whole st
 | `DATABASE_URL`            | SQLite (`alphamind.db`)         | SQLAlchemy URL. Use a MySQL or PostgreSQL URL for those backends.                                                                            |
 | `POLYGON_API_KEY`         | unset                           | Enables the Polygon market-data connector. Yahoo Finance needs no key.                                                                       |
 | `MARKET_DATA_SOURCE`      | `auto`                          | `auto`: Yahoo Finance, then Polygon, then labelled synthetic data. `yahoo`: Yahoo only, 503 when it is down. `synthetic`: offline demo data. |
+| `MAX_POSITION_PCT`        | `0.25`                          | Largest share of portfolio value one holding may reach through a paper BUY.                                                                  |
+| `LOGIN_MAX_ATTEMPTS`      | `5`                             | Failed logins per account before logins return 429.                                                                                          |
+| `LOGIN_WINDOW_SECONDS`    | `900`                           | Window for counting failed logins.                                                                                                           |
 
 Set them inline or via a `.env` file in `code/backend`:
 

@@ -81,3 +81,36 @@ class TestBacktestEquityCurve:
         assert len(body["equityCurve"]) > 0
         point = body["equityCurve"][0]
         assert {"date", "equity", "benchmark", "drawdown"} == set(point.keys())
+
+
+class TestBacktestUsesFeedPrices:
+    """Rule-based API backtests run on the market data feed (synthetic in
+    tests, delayed Yahoo Finance in the app) and say which."""
+
+    def test_momentum_backtest_is_labelled_with_symbol_and_source(self) -> None:
+        response = client.post(
+            "/api/v1/backtest/",
+            json={
+                "strategyId": "strat-001",
+                "startDate": "2024-01-01",
+                "endDate": "2024-12-31",
+                "initialCapital": 100000.0,
+            },
+        )
+        assert response.status_code == 201, response.text
+        body = response.json()
+        assert body["symbol"] == "SPY"
+        assert body["priceSource"] == "synthetic (synthetic)"
+        assert body["equityCurve"][0]["date"] >= "2024-01-01"
+
+    def test_too_short_range_returns_422(self) -> None:
+        response = client.post(
+            "/api/v1/backtest/",
+            json={
+                "strategyId": "strat-001",
+                "startDate": "2024-01-01",
+                "endDate": "2024-01-10",
+                "initialCapital": 100000.0,
+            },
+        )
+        assert response.status_code == 422

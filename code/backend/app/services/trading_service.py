@@ -20,6 +20,7 @@ Simulation only: no broker is connected and no real order is ever sent.
 from __future__ import annotations
 
 import logging
+import os
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -38,6 +39,13 @@ logger = logging.getLogger(__name__)
 
 _DEFAULT_PORTFOLIO_ID = DEMO_PORTFOLIO_ID
 _SLIPPAGE = 0.0005  # 0.05 % market-order slippage
+
+
+def max_position_pct() -> float:
+    """Largest share of portfolio value one holding may reach through a BUY
+    (MAX_POSITION_PCT, default 0.25 = 25%). Positions already larger are not
+    forced down; they just cannot grow."""
+    return float(os.getenv("MAX_POSITION_PCT", "0.25"))
 
 
 class OrderRejected(ValueError):
@@ -223,6 +231,7 @@ class TradingService:
                     f"Not enough cash: order costs {value:,.2f}, "
                     f"cash is {account.cash:,.2f}"
                 )
+            await self._check_position_limit(order, position, account, fill_price)
             account.cash = round(account.cash - value, 2)
             if position is None:
                 await self._positions.create(
@@ -276,6 +285,17 @@ class TradingService:
         order.filled_price = round(fill_price, 4)
         order.filled_at = now
         order.updated_at = now
+
+    async def _check_position_limit(self, order, position, account, fill_price):
+        held = list(await self._positions.get_open_positions(order.portfolio_id))
+        total = account.cash + sum(p.quantity * p.current_price for p in held)
+        after = ((position.quantity if position else 0.0) + order.quantity) * fill_price
+        limit = max_position_pct()
+        if total > 0 and after > limit * total + 1e-6:
+            raise OrderRejected(
+                f"Position limit: {order.ticker} would be {after / total:.0%} of "
+                f"the portfolio; the limit is {limit:.0%} (MAX_POSITION_PCT)"
+            )
 
     async def _account(self, portfolio_id: str):
         if portfolio_id == DEMO_PORTFOLIO_ID:

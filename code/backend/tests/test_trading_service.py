@@ -142,7 +142,7 @@ class TestTradingService:
     async def test_unique_order_ids(self, db_session):
         svc = TradingService(db_session)
         ids = {
-            (await svc.create_order("NVDA", "BUY", 1.0, "MARKET", 870.0))["id"]
+            (await svc.create_order("NVDA", "BUY", 1.0, "MARKET", 87.0))["id"]
             for _ in range(10)
         }
         assert len(ids) == 10
@@ -272,3 +272,22 @@ class TestFillsMoveCashAndPositions:
         for order_type in ("LIMIT", "STOP"):
             with pytest.raises(OrderRejected):
                 await svc.create_order("AAPL", "BUY", 1, order_type, None)
+
+
+@pytest.mark.asyncio
+class TestPositionLimit:
+    async def test_buy_over_the_limit_is_refused(self, db_session, monkeypatch):
+        monkeypatch.setenv("MAX_POSITION_PCT", "0.25")
+        account = await new_account(db_session, cash=10_000.0)
+        svc = TradingService(db_session, market=FakeMarket(AAPL=100.0))
+        await svc.create_order("AAPL", "BUY", 20, "LIMIT", 100.0, account.id)  # 20%
+        with pytest.raises(OrderRejected, match="Position limit"):
+            await svc.create_order("AAPL", "BUY", 10, "LIMIT", 100.0, account.id)
+        assert account.cash == 8_000.0
+
+    async def test_limit_is_configurable(self, db_session, monkeypatch):
+        monkeypatch.setenv("MAX_POSITION_PCT", "1.0")
+        account = await new_account(db_session, cash=10_000.0)
+        svc = TradingService(db_session, market=FakeMarket(AAPL=100.0))
+        order = await svc.create_order("AAPL", "BUY", 90, "LIMIT", 100.0, account.id)
+        assert order["status"] == "filled"

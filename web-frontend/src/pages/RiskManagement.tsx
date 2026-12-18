@@ -70,7 +70,10 @@ export const RiskManagement: React.FC = () => {
     portfolioImpact: number;
   }[];
   const corrData = (correlationMatrix ?? []) as Record<string, unknown>[];
-  const radarData = (riskRadar ?? []) as { metric: string; value: number }[];
+  // Only measured scores are drawn; unmeasured ones come back as null.
+  const radarData = (
+    (riskRadar ?? []) as { metric: string; value: number | null }[]
+  ).filter((d): d is { metric: string; value: number } => d.value != null);
   const assets =
     corrData.length > 0
       ? Object.keys(corrData[0]).filter((k) => k !== "asset")

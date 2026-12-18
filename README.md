@@ -47,7 +47,7 @@ AlphaMind is a full-stack quantitative trading platform: a FastAPI backend servi
 AlphaMind is a working prototype, not a production trading system. Trading is simulated and no broker is connected.
 
 - **Works end to end:** sign-in with accounts stored in the database (every data endpoint needs a token), one paper portfolio per user with stored cash and positions valued at the latest feed price, paper trading where fills move cash and positions, the API, the web dashboard and the mobile app. Quotes and price history come from Yahoo Finance (free, delayed), with every response naming its source. Rule-based backtests run through a real order and portfolio simulator.
-- **Not yet real:** API backtests run on synthetic prices.
+- **Not yet real:** `rl_agent` and `ml_alpha` backtests, and background strategy backtests, run on synthetic prices.
 - **Measured on real data:** the [strategy comparison](#strategy-comparison) and [charts](#charts) below come from Yahoo Finance history and the app's own backtest code, and can be regenerated with one command.
 
 The [feature maturity matrix](#feature-maturity-matrix) gives the detail and the [roadmap](#roadmap) the order of fixes.
@@ -437,7 +437,7 @@ Measured locally on 2026-12-18 (Python 3.12.3, Node 26.15) with the full `requir
 
 | Suite     | Total | Passed | Failed | Skipped | Notes                                                          |
 | :-------- | ----: | -----: | -----: | ------: | :------------------------------------------------------------- |
-| Backend   |   486 |    485 |      0 |       1 | Without the ML libraries, 11 tests fail or cannot be collected |
+| Backend   |   493 |    492 |      0 |       1 | Without the ML libraries, 11 tests fail or cannot be collected |
 | AI models |   154 |    154 |      0 |       0 |                                                                |
 | Web       |    31 |     31 |      0 |       0 |                                                                |
 | Mobile    |   137 |    137 |      0 |       0 | Run `npm ci` first                                             |
@@ -498,18 +498,26 @@ Work on the `shassani` branch, one milestone at a time; each is tested and pushe
 
 Found during Tasks 1–8 and not done, because they need a design decision, an outside service or more time:
 
-- **API backtests on real prices.** `POST /api/v1/backtest/` and the strategy cards still use synthetic prices; only the README charts use stored real prices.
+- **Background backtests on real prices.** `POST /api/v1/strategies/backtest` (which fills the strategy cards) still uses synthetic prices; `POST /api/v1/backtest/` moved to feed prices in the wind-up.
 - **`rl_agent` and `ml_alpha` on real prices.** Both train on synthetic data, so the strategy table marks them "Not yet measured".
 - **Pending-order matching.** LIMIT and STOP orders are checked only when the portfolio or orders are read; there is no background matcher, and no trading fees beyond slippage.
-- **Position limits.** Not implemented; orders are checked only for cash and shares.
-- **Risk radar.** Liquidity (28) and counterparty (12) scores are fixed values, not measurements.
+- **Risk radar.** Liquidity and counterparty risk are not measured (returned as null and not drawn).
 - **Alternative data feeds.** Satellite, SEC and social modules are research code; no live provider is connected (these need provider accounts and keys).
-- **Token revocation and login rate limiting.** Logout only discards the token on the client.
+- **Token revocation.** Logout only discards the token on the client. The login rate limit is in memory, per server process.
 - **App restyle.** A light-theme restyle of the web app was raised during Task 2 and not started.
 
 ## Development Log
 
 Changes made on the `shassani` branch, one task at a time, newest first.
+
+### Wind-up: quick items from "Left for later" (2026-12-18)
+
+- **Real prices for API backtests.** `POST /api/v1/backtest/` runs momentum and mean reversion on the market data feed's daily closes for the strategy's `symbol` parameter, or the request's `benchmark` (default SPY). That means delayed Yahoo Finance prices, or synthetic ones labelled as such when the feed falls back. Responses now include `symbol` and `priceSource`; ranges with fewer than 30 trading days return 422. `rl_agent` and `ml_alpha` still simulate (`priceSource: "synthetic (simulated prices)"`).
+- **Position limit.** A paper BUY is refused (400) if it would make one holding more than `MAX_POSITION_PCT` of portfolio value (default 0.25). Positions already above it are not forced down.
+- **No fixed risk scores.** The radar's liquidity and counterparty values (28 and 12) were constants; they are now `null`, and the web chart draws only measured scores.
+- **Login rate limit.** After `LOGIN_MAX_ATTEMPTS` failed logins (default 5) within `LOGIN_WINDOW_SECONDS` (default 900), logins for that account return 429 with `Retry-After`. A successful login resets the count.
+- **Error headers kept.** The global HTTP error handler dropped headers such as `WWW-Authenticate` and `Retry-After`; it now passes them through.
+- **Tests.** Backend 492 passed, 1 skipped. Feed-price backtests and short ranges (`tests/test_backtest_router.py`), position limit (`tests/test_trading_service.py`), login limit and window expiry (`tests/test_auth.py`).
 
 ### Task 8: Honest UI and passing web tests (2026-12-18)
 

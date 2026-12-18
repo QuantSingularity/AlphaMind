@@ -221,3 +221,36 @@ def test_demo_endpoint_is_disabled_in_production(real_auth, monkeypatch):
 
 def test_health_stays_public(real_auth):
     assert client.get("/health").status_code == 200
+
+
+def test_login_is_rate_limited_after_repeated_failures(real_auth, monkeypatch):
+    monkeypatch.setenv("LOGIN_MAX_ATTEMPTS", "3")
+    email = unique("brute")
+    client.post("/api/auth/register", json={"email": email, "password": "right"})
+    for _ in range(3):
+        bad = client.post("/api/auth/login", json={"email": email, "password": "x"})
+        assert bad.status_code == 401
+    blocked = client.post("/api/auth/login", json={"email": email, "password": "right"})
+    assert blocked.status_code == 429
+    assert int(blocked.headers["Retry-After"]) > 0
+
+
+def test_rate_limit_window_expires_and_success_resets():
+    from infrastructure.auth.authentication import LoginRateLimiter
+
+    now = [0.0]
+    limiter = LoginRateLimiter(clock=lambda: now[0])
+    for _ in range(5):
+        limiter.failed("a")
+    assert limiter.retry_after("a") == 900
+    now[0] = 901
+    assert limiter.retry_after("a") is None
+    limiter.failed("b")
+    limiter.succeeded("b")
+    assert limiter.retry_after("b") is None
+
+
+def test_401_keeps_www_authenticate_header(real_auth):
+    resp = client.get("/api/v1/portfolio/")
+    assert resp.status_code == 401
+    assert resp.headers.get("WWW-Authenticate") == "Bearer"
