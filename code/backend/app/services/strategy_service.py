@@ -269,7 +269,7 @@ async def run_backtest_in_background(
     """
     import asyncio
 
-    from app.services.backtest_prices import RULE_BASED, run_on_feed
+    from app.services.backtest_prices import FEED_STRATEGIES, run_on_feed
     from app.services.backtest_runner import run_backtest
 
     if session_factory is None:
@@ -295,7 +295,7 @@ async def run_backtest_in_background(
             except (json.JSONDecodeError, TypeError):
                 parameters = {}
 
-            if strategy_type in RULE_BASED:
+            if strategy_type in FEED_STRATEGIES:
                 # Same feed prices as POST /api/v1/backtest/.
                 if market is None:
                     from app.services import get_market_data_service

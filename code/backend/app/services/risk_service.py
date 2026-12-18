@@ -160,19 +160,34 @@ class RiskService:
 
         return [
             {"metric": "Market Risk", "value": scaled(m["var"], 3.0)},
-            {"metric": "Liquidity Risk", "value": None},  # not measured
+            {"metric": "Liquidity Risk", "value": self._liquidity_score(h)},
             {
                 "metric": "Concentration",
                 "value": None if hhi is None else round(hhi * 100, 1),
             },
             {"metric": "Leverage", "value": 0},
             {"metric": "Tail Risk", "value": scaled(m["cvar"], 5.0)},
-            {"metric": "Counterparty", "value": None},  # not measured
+            # A paper portfolio has no broker or counterparty to measure.
+            {"metric": "Counterparty", "value": None},
         ]
 
     # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _liquidity_score(h: Dict[str, Any]) -> Optional[float]:
+        """Trading days the least liquid holding would take to sell at 10%
+        of its average daily dollar volume (last 20 days); 1 day or more
+        scores 100. None without volume data for every holding."""
+        positions = h["positions"]
+        adv = h.get("dollarVolume") or {}
+        if not positions or any(adv.get(p.ticker, 0) <= 0 for p in positions):
+            return None
+        days = max(
+            p.quantity * p.current_price / (0.10 * adv[p.ticker]) for p in positions
+        )
+        return round(min(days, 1.0) * 100, 1)
 
     @staticmethod
     def _asset_returns(h: Dict[str, Any]) -> Dict[str, np.ndarray]:

@@ -4,6 +4,7 @@ ORM model registry - import every model module here so that Alembic's
 """
 
 from db.models.backtest import BacktestRun  # noqa: F401
+from db.models.login_failure import LoginFailure  # noqa: F401
 from db.models.order import Order  # noqa: F401
 from db.models.portfolio import Portfolio  # noqa: F401
 from db.models.position import Position  # noqa: F401
@@ -19,4 +20,5 @@ __all__ = [
     "User",
     "Portfolio",
     "RevokedToken",
+    "LoginFailure",
 ]

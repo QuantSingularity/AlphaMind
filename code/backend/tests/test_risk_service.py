@@ -96,3 +96,37 @@ class TestRiskService:
         assert len(radar) == 6
         for item in radar:
             assert item["value"] is None or 0 <= item["value"] <= 100
+
+
+class TestLiquidityScore:
+    """Days to sell the least liquid holding at 10% of its average daily
+    dollar volume; 1 day or more scores 100."""
+
+    class P:
+        def __init__(self, ticker, quantity, price):
+            self.ticker, self.quantity, self.current_price = ticker, quantity, price
+
+    def score(self, positions, adv):
+        return RiskService._liquidity_score(
+            {"positions": positions, "dollarVolume": adv}
+        )
+
+    def test_small_position_in_liquid_stock_scores_low(self):
+        # $10,000 against $100M a day: 0.001 days at 10% participation.
+        assert self.score([self.P("AAPL", 100, 100.0)], {"AAPL": 1e8}) == 0.1
+
+    def test_least_liquid_holding_decides_and_caps_at_100(self):
+        positions = [self.P("AAPL", 100, 100.0), self.P("TINY", 1000, 50.0)]
+        assert self.score(positions, {"AAPL": 1e8, "TINY": 2e5}) == 100.0
+
+    def test_missing_volume_is_not_measured(self):
+        assert self.score([self.P("AAPL", 1, 1.0)], {}) is None
+
+
+@pytest.mark.asyncio
+async def test_radar_measures_liquidity_from_feed_volume(db_session):
+    await seed_positions(db_session)
+    radar = await RiskService(db_session, market=market()).get_risk_radar()
+    by_name = {r["metric"]: r["value"] for r in radar}
+    assert by_name["Liquidity Risk"] is not None
+    assert by_name["Counterparty"] is None

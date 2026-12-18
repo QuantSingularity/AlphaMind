@@ -1,21 +1,20 @@
 import datetime
 import os
 import secrets
-import time
 import uuid
-from collections import defaultdict, deque
 from typing import Any, Dict, Optional
 
 import bcrypt
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from db.models.login_failure import LoginFailure
 from db.models.revoked_token import RevokedToken
 from db.models.user import User
 from db.repositories.user_repository import UserRepository
 from db.session import get_db
 from pydantic import BaseModel
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -227,12 +226,12 @@ async def register(
 class LoginRateLimiter:
     """Refuse logins for an account after too many failures in a window
     (LOGIN_MAX_ATTEMPTS, default 5, per LOGIN_WINDOW_SECONDS, default 900).
-    In memory, per process: enough for one server; a shared store would be
-    needed behind several."""
+    Failures are stored in the database (login_failures), so the limit holds
+    across server processes. Each method commits its own write, because the
+    request session is rolled back when the login raises."""
 
-    def __init__(self, clock=time.monotonic) -> None:
-        self._clock = clock
-        self._failures: Dict[str, deque] = defaultdict(deque)
+    def __init__(self, clock=None) -> None:
+        self._clock = clock or (lambda: datetime.datetime.now(datetime.timezone.utc))
 
     @staticmethod
     def _limits() -> tuple[int, float]:
@@ -241,26 +240,37 @@ class LoginRateLimiter:
             float(os.getenv("LOGIN_WINDOW_SECONDS", "900")),
         )
 
-    def _recent(self, key: str) -> deque:
-        _, window = self._limits()
-        q = self._failures[key]
-        while q and self._clock() - q[0] > window:
-            q.popleft()
-        return q
+    def _since(self) -> datetime.datetime:
+        return self._clock() - datetime.timedelta(seconds=self._limits()[1])
 
-    def retry_after(self, key: str) -> Optional[int]:
+    async def retry_after(self, session: AsyncSession, key: str) -> Optional[int]:
         """Seconds until the next attempt is allowed, or None if allowed."""
         limit, window = self._limits()
-        q = self._recent(key)
-        if len(q) < limit:
+        result = await session.execute(
+            select(LoginFailure.failed_at)
+            .where(LoginFailure.key == key)
+            .where(LoginFailure.failed_at > self._since())
+            .order_by(LoginFailure.failed_at)
+        )
+        rows = result.scalars().all()
+        if len(rows) < limit:
             return None
-        return max(1, int(window - (self._clock() - q[0])))
+        oldest = rows[-limit]
+        if oldest.tzinfo is None:  # SQLite returns naive UTC datetimes
+            oldest = oldest.replace(tzinfo=datetime.timezone.utc)
+        elapsed = (self._clock() - oldest).total_seconds()
+        return max(1, int(window - elapsed))
 
-    def failed(self, key: str) -> None:
-        self._recent(key).append(self._clock())
+    async def failed(self, session: AsyncSession, key: str) -> None:
+        await session.execute(
+            delete(LoginFailure).where(LoginFailure.failed_at <= self._since())
+        )
+        session.add(LoginFailure(key=key, failed_at=self._clock()))
+        await session.commit()
 
-    def succeeded(self, key: str) -> None:
-        self._failures.pop(key, None)
+    async def succeeded(self, session: AsyncSession, key: str) -> None:
+        await session.execute(delete(LoginFailure).where(LoginFailure.key == key))
+        await session.commit()
 
 
 login_limiter = LoginRateLimiter()
@@ -277,7 +287,7 @@ async def login(
             detail="Either email or username is required",
         )
     key = identifier.strip().lower()
-    wait = login_limiter.retry_after(key)
+    wait = await login_limiter.retry_after(session, key)
     if wait is not None:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -290,9 +300,9 @@ async def login(
         )
     except HTTPException as exc:
         if exc.status_code == status.HTTP_401_UNAUTHORIZED:
-            login_limiter.failed(key)
+            await login_limiter.failed(session, key)
         raise
-    login_limiter.succeeded(key)
+    await login_limiter.succeeded(session, key)
     return result
 
 

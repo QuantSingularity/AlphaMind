@@ -84,8 +84,8 @@ STRATEGIES = {
     },
 }
 NOT_MEASURED = {
-    "rl_agent": "trains in its own simulated environment and cannot yet take real prices",
-    "ml_alpha": "forecaster fixed in Task 6, but it still trains on synthetic prices only",
+    "rl_agent": "runs on real prices in the app, but training is random, so it is not in this reproducible table",
+    "ml_alpha": "runs on real prices in the app, but training is random, so it is not in this reproducible table",
 }
 
 TRADES_CSV = DATA_DIR / "strategy_trades.csv"

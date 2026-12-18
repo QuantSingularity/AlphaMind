@@ -266,6 +266,7 @@ class PortfolioService:
             "curve": [],
             "benchmark": None,
             "closes": {},
+            "dollarVolume": {},
             "positions": positions,
             "totalValue": total_value,
             "priceInfo": info,
@@ -274,9 +275,16 @@ class PortfolioService:
             return empty
         try:
             closes: Dict[str, Dict[str, float]] = {}
+            dollar_volume: Dict[str, float] = {}
             for ticker in sorted({p.ticker for p in positions}):
                 bars = await self._market.get_ohlcv(ticker, days=days)
                 closes[ticker] = {b["timestamp"][:10]: b["close"] for b in bars}
+                # Average daily dollar volume over the last 20 bars with volume.
+                traded = [
+                    b["close"] * b["volume"] for b in bars[-20:] if b.get("volume")
+                ]
+                if traded:
+                    dollar_volume[ticker] = sum(traded) / len(traded)
         except MarketDataError as exc:
             logger.warning("No price history: %s", exc)
             return empty
@@ -299,6 +307,7 @@ class PortfolioService:
             "curve": curve,
             "benchmark": benchmark,
             "closes": {t: [c[d] for d in dates] for t, c in closes.items()},
+            "dollarVolume": dollar_volume,
         }
 
     # ------------------------------------------------------------------

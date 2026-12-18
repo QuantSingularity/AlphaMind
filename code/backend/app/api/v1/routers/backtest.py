@@ -23,7 +23,11 @@ from app.services import (
     get_market_data_service,
     get_strategy_service,
 )
-from app.services.backtest_prices import RULE_BASED, SIMULATED_SOURCE, run_on_feed
+from app.services.backtest_prices import (
+    FEED_STRATEGIES,
+    SIMULATED_SOURCE,
+    run_on_feed,
+)
 from app.services.backtest_runner import run_backtest_detailed
 from app.services.market_data_service import MarketDataError, MarketDataService
 from fastapi import APIRouter, Depends, HTTPException
@@ -111,8 +115,8 @@ async def run_backtest(
 
     price_info = {"symbol": None, "priceSource": SIMULATED_SOURCE}
     try:
-        if strategy["type"] in RULE_BASED:
-            # Rule-based strategies run on the market data feed's daily
+        if strategy["type"] in FEED_STRATEGIES:
+            # Every strategy type runs on the market data feed's daily
             # closes (delayed Yahoo Finance; labelled synthetic if the feed
             # falls back), not on generated prices.
             out = await run_on_feed(

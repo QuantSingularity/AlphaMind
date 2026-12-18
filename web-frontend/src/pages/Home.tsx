@@ -226,8 +226,9 @@ export const Home: React.FC = () => {
             </table>
           </div>
           <p className="mt-4 text-center text-xs text-ink-faint">
-            The RL agent and ML alpha strategies are not yet measured on real
-            prices.
+            The RL agent and ML alpha strategies run on real prices in the app,
+            but their training is random, so they are not in this reproducible
+            table.
           </p>
           <div className="mt-12">
             <ResearchResults sections={["performance"]} />

@@ -114,3 +114,52 @@ class TestBacktestUsesFeedPrices:
             },
         )
         assert response.status_code == 422
+
+
+class TestModelStrategiesUseFeedPrices:
+    def _strategy(self, kind: str, parameters: dict) -> str:
+        created = client.post(
+            "/api/v1/strategies/",
+            json={
+                "name": f"Tiny {kind}",
+                "description": "test",
+                "type": kind,
+                "parameters": parameters,
+            },
+        )
+        assert created.status_code in (200, 201), created.text
+        return created.json()["id"]
+
+    def _run(self, strategy_id: str):
+        return client.post(
+            "/api/v1/backtest/",
+            json={
+                "strategyId": strategy_id,
+                "startDate": "2023-01-01",
+                "endDate": "2023-12-31",
+                "initialCapital": 100000.0,
+            },
+        )
+
+    def test_rl_agent_runs_on_feed_prices_of_its_tickers(self) -> None:
+        sid = self._strategy(
+            "rl_agent", {"n_assets": 2, "episodes": 1, "max_steps": 10}
+        )
+        response = self._run(sid)
+        assert response.status_code == 201, response.text
+        body = response.json()
+        assert body["symbol"] == "AAPL,MSFT"
+        assert body["priceSource"] == "synthetic (synthetic)"
+        # Evaluated only on the held-out last 20% of the year.
+        assert body["equityCurve"][0]["date"] >= "2023-10-01"
+
+    def test_ml_alpha_runs_on_feed_prices(self) -> None:
+        sid = self._strategy(
+            "ml_alpha",
+            {"symbol": "MSFT", "epochs": 1, "d_model": 8, "dff": 16, "num_layers": 1},
+        )
+        response = self._run(sid)
+        assert response.status_code == 201, response.text
+        body = response.json()
+        assert body["symbol"] == "MSFT"
+        assert body["priceSource"] == "synthetic (synthetic)"

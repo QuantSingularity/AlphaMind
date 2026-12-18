@@ -69,14 +69,14 @@ class TestRunBacktestInBackground:
             },
         )
         run = await svc.create_backtest(
-            strategy["id"], "2023-01-01", "2023-02-01", 10_000.0
+            strategy["id"], "2023-01-01", "2023-12-31", 10_000.0
         )
 
         await run_backtest_in_background(
             backtest_id=run["id"],
             strategy_id=strategy["id"],
             start_date="2023-01-01",
-            end_date="2023-02-01",
+            end_date="2023-12-31",
             initial_capital=10_000.0,
             session_factory=_session_factory_for(db_engine),
         )

@@ -161,12 +161,17 @@ def _run_ml_alpha_trajectory(
     start_date: str,
     end_date: str,
     initial_capital: float,
+    prices: Optional[pd.DataFrame] = None,
 ) -> Trajectory:
-    """Train an ai_models forecaster and trade its directional signal."""
+    """Train an ai_models forecaster and trade its directional signal, on
+    the given daily prices or, without them, on seeded synthetic prices."""
     from ai_models.config import TransformerConfig
     from ai_models.forecasting import AdvancedTimeSeriesForecaster
 
-    prices = generate_ohlcv(symbol, start_date, end_date, seed=parameters.get("seed"))
+    if prices is None:
+        prices = generate_ohlcv(
+            symbol, start_date, end_date, seed=parameters.get("seed")
+        )
     closes = prices["close"].to_numpy(dtype=np.float32)
 
     input_len = int(parameters.get("input_seq_length", 20))
@@ -403,6 +408,131 @@ def run_rule_based_on_prices(
         ],
         "openPositionAtEnd": bool(engine.portfolio.get_position(symbol).quantity > 0),
     }
+
+
+def run_ml_alpha_on_prices(
+    parameters: Dict[str, Any],
+    prices: pd.DataFrame,
+    initial_capital: float,
+    symbol: str = "SYMBOL",
+) -> Dict[str, Any]:
+    """ml_alpha on a supplied daily price series (for example delayed Yahoo
+    Finance closes): trains on the first 80% of windows and trades only the
+    held-out last 20%. Returns ``stats`` in the run_backtest_detailed shape."""
+    prices = prices.sort_index()
+    trajectory = _run_ml_alpha_trajectory(
+        parameters,
+        symbol,
+        str(prices.index[0].date()),
+        str(prices.index[-1].date()),
+        initial_capital,
+        prices=prices,
+    )
+    return {"stats": _compute_full_stats(trajectory, initial_capital)}
+
+
+def run_rl_agent_on_prices(
+    parameters: Dict[str, Any],
+    closes: pd.DataFrame,
+    volumes: pd.DataFrame,
+    initial_capital: float,
+) -> Dict[str, Any]:
+    """DDPG portfolio agent on real daily closes of several stocks.
+
+    Trains on random windows of the first 80% of days and is evaluated once,
+    without exploration noise, on the held-out last 20%. Observations use
+    prices up to day t and the reward is the t -> t+1 return, so there is no
+    lookahead. There is no macro data, so the macro inputs are zeros. The
+    benchmark is an equal-weight buy-and-hold of the same stocks over the
+    test window. PPO is not offered on real prices (its environment differs),
+    so ``algorithm`` is always ``ddpg`` here.
+    """
+    from ai_models.agents import DDPGTradingAgent
+    from ai_models.config import DDPGConfig, TradingEnvConfig
+    from ai_models.environments import TradingEnvironment
+
+    closes = closes.sort_index().dropna()
+    volumes = volumes.reindex(closes.index).fillna(0.0)
+    n_assets = closes.shape[1]
+    split = int(len(closes) * 0.8)
+    window = 10
+    max_steps = int(parameters.get("max_steps", 60))
+    episodes = int(parameters.get("episodes", 10))
+    if split - max_steps - 1 < 1 or len(closes) - split < window + 2:
+        raise ValueError(
+            f"Date range too short for rl_agent: {len(closes)} trading days; "
+            f"need at least {int((max_steps + window + 4) / 0.8)}"
+        )
+    seed = int(parameters.get("seed", 0))
+    px = closes.to_numpy(dtype=np.float32)
+    vol = volumes.to_numpy(dtype=np.float32)
+    vol = vol / (vol[:split].mean(axis=0, keepdims=True) + 1e-8)
+
+    class HistoricalEnv(TradingEnvironment):
+        """Replays a slice of real prices instead of simulating them."""
+
+        def __init__(self, lo: int, hi: int, steps: int, random_start: bool):
+            super().__init__(
+                TradingEnvConfig(
+                    n_assets=n_assets,
+                    window=window,
+                    max_steps=steps,
+                    transaction_cost=float(parameters.get("transaction_cost", 0.001)),
+                )
+            )
+            self._lo, self._hi, self._random = lo, hi, random_start
+            self._rng = np.random.default_rng(seed)
+
+        def reset(self, seed=None, options=None):
+            self.current_step = 0
+            self.current_weights = (
+                np.ones(self.n_assets, dtype=np.float32) / self.n_assets
+            )
+            last_start = self._hi - self.max_steps - 1
+            start = (
+                int(self._rng.integers(self._lo, last_start + 1))
+                if self._random
+                else self._lo
+            )
+            self.prices = px[start : start + self.max_steps + 1]
+            self.log_returns = np.diff(np.log(self.prices), axis=0)
+            self.volumes = vol[start : start + self.max_steps]
+            self.macro = np.zeros((self.max_steps, self.n_macro), dtype=np.float32)
+            self._start = start
+            return self._get_obs(), {}
+
+    train_env = HistoricalEnv(0, split, max_steps, random_start=True)
+    agent = DDPGTradingAgent(train_env, config=DDPGConfig(use_cuda=False))
+    agent.train(num_episodes=episodes, max_steps=max_steps)
+
+    test_steps = len(closes) - split - 1
+    test_env = HistoricalEnv(split, len(closes), test_steps, random_start=False)
+    state, _ = test_env.reset()
+    equity = [initial_capital]
+    flags = [False]
+    prev = test_env.current_weights.copy()
+    done = False
+    while not done:
+        action = agent.select_action(state, add_noise=False)
+        state, reward, done, truncated, _ = test_env.step(action)
+        equity.append(equity[-1] * float(np.exp(reward)))
+        flags.append(not np.allclose(test_env.current_weights, prev, atol=1e-3))
+        prev = test_env.current_weights.copy()
+        done = done or truncated
+    n = len(equity)
+    test_px = px[split : split + n]
+    benchmark = (initial_capital * (test_px / test_px[0]).mean(axis=1)).tolist()
+    dates = [str(d.date()) for d in closes.index[split : split + n]]
+    trajectory = Trajectory(
+        dates=dates,
+        equity=equity,
+        benchmark=benchmark,
+        trade_flags=flags,
+        trade_returns=None,
+    )
+    stats = _compute_full_stats(trajectory, initial_capital)
+    stats["algorithm"] = "ddpg"
+    return {"stats": stats, "tickers": list(closes.columns)}
 
 
 def _trajectory_from_engine(

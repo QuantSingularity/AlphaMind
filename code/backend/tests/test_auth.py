@@ -235,19 +235,34 @@ def test_login_is_rate_limited_after_repeated_failures(real_auth, monkeypatch):
     assert int(blocked.headers["Retry-After"]) > 0
 
 
-def test_rate_limit_window_expires_and_success_resets():
+@pytest.mark.asyncio
+async def test_rate_limit_window_expires_and_success_resets(db_session):
+    import datetime as dt
+
     from infrastructure.auth.authentication import LoginRateLimiter
 
-    now = [0.0]
+    now = [dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)]
     limiter = LoginRateLimiter(clock=lambda: now[0])
     for _ in range(5):
-        limiter.failed("a")
-    assert limiter.retry_after("a") == 900
-    now[0] = 901
-    assert limiter.retry_after("a") is None
-    limiter.failed("b")
-    limiter.succeeded("b")
-    assert limiter.retry_after("b") is None
+        await limiter.failed(db_session, "a")
+    assert await limiter.retry_after(db_session, "a") == 900
+    now[0] += dt.timedelta(seconds=901)
+    assert await limiter.retry_after(db_session, "a") is None
+    await limiter.failed(db_session, "b")
+    await limiter.succeeded(db_session, "b")
+    assert await limiter.retry_after(db_session, "b") is None
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_is_shared_between_limiter_instances(db_session):
+    """Two server processes each have their own limiter object; the count
+    lives in the database, so both see it."""
+    from infrastructure.auth.authentication import LoginRateLimiter
+
+    first, second = LoginRateLimiter(), LoginRateLimiter()
+    for _ in range(5):
+        await first.failed(db_session, "shared")
+    assert await second.retry_after(db_session, "shared") is not None
 
 
 def test_401_keeps_www_authenticate_header(real_auth):

@@ -61,3 +61,78 @@ async def create_all_tables() -> None:
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(sync_legacy_schema)
+
+
+# Figures the demo strategies were once seeded with (never measured); cleared
+# like Alembic migration 006 does. Matched by value so measured results stay.
+_SEEDED_SHARPE = {"strat-001": 2.31, "strat-002": 1.87, "strat-003": 1.54}
+_STRATEGY_FIGURES = (
+    "sharpe_ratio",
+    "max_drawdown",
+    "profit_factor",
+    "win_rate",
+    "total_return",
+    "volatility",
+    "alpha",
+    "beta",
+)
+
+
+def sync_legacy_schema(conn) -> list[str]:
+    """Bring a database built by ``create_all`` (no Alembic history) up to
+    the models. ``create_all`` never changes an existing table, so a local
+    database made before a model change would otherwise keep old NOT NULL
+    constraints and miss new columns. Only additive, safe changes are made:
+    missing nullable columns are added and NOT NULL is relaxed where the
+    model allows null. Databases managed by Alembic are left to migrations.
+    Returns the changes made."""
+    import logging
+
+    import sqlalchemy as sa
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from db.base import Base
+
+    insp = sa.inspect(conn)
+    if insp.has_table("alembic_version"):
+        return []
+    op = Operations(MigrationContext.configure(conn))
+    changes: list[str] = []
+    for table in Base.metadata.sorted_tables:
+        if not insp.has_table(table.name):
+            continue
+        existing = {c["name"]: c for c in insp.get_columns(table.name)}
+        add = [c for c in table.columns if c.name not in existing and c.nullable]
+        relax = [
+            c
+            for c in table.columns
+            if c.name in existing and c.nullable and not existing[c.name]["nullable"]
+        ]
+        if not add and not relax:
+            continue
+        with op.batch_alter_table(table.name) as batch:
+            for c in add:
+                batch.add_column(sa.Column(c.name, c.type, nullable=True))
+            for c in relax:
+                batch.alter_column(
+                    c.name, existing_type=existing[c.name]["type"], nullable=True
+                )
+        changes += [f"{table.name}.{c.name} added" for c in add]
+        changes += [f"{table.name}.{c.name} nullable" for c in relax]
+        if table.name == "strategies" and any(c.name == "sharpe_ratio" for c in relax):
+            sets = ", ".join(f"{c} = NULL" for c in _STRATEGY_FIGURES)
+            for sid, sharpe in _SEEDED_SHARPE.items():
+                conn.execute(
+                    sa.text(
+                        f"UPDATE strategies SET {sets} "
+                        "WHERE id = :id AND sharpe_ratio = :sharpe"
+                    ),
+                    {"id": sid, "sharpe": sharpe},
+                )
+            changes.append("seeded strategy figures cleared")
+    if changes:
+        logging.getLogger(__name__).info(
+            "Updated local database schema: %s", "; ".join(changes)
+        )
+    return changes
