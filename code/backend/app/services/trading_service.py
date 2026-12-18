@@ -41,6 +41,12 @@ _DEFAULT_PORTFOLIO_ID = DEMO_PORTFOLIO_ID
 _SLIPPAGE = 0.0005  # 0.05 % market-order slippage
 
 
+def commission_pct() -> float:
+    """Paper commission per fill as a fraction of its value
+    (PAPER_COMMISSION_PCT, default 0 = no fee)."""
+    return float(os.getenv("PAPER_COMMISSION_PCT", "0"))
+
+
 def max_position_pct() -> float:
     """Largest share of portfolio value one holding may reach through a BUY
     (MAX_POSITION_PCT, default 0.25 = 25%). Positions already larger are not
@@ -223,16 +229,18 @@ class TradingService:
         if position is not None and position.status != "open":
             position = None
         value = order.quantity * fill_price
+        fee = round(value * commission_pct(), 2)
         now = datetime.now(timezone.utc)
 
         if order.side == "BUY":
-            if value > account.cash + 1e-9:
+            if value + fee > account.cash + 1e-9:
                 raise OrderRejected(
-                    f"Not enough cash: order costs {value:,.2f}, "
+                    f"Not enough cash: order costs {value + fee:,.2f}"
+                    f"{f' including a {fee:,.2f} fee' if fee else ''}, "
                     f"cash is {account.cash:,.2f}"
                 )
             await self._check_position_limit(order, position, account, fill_price)
-            account.cash = round(account.cash - value, 2)
+            account.cash = round(account.cash - value - fee, 2)
             if position is None:
                 await self._positions.create(
                     id=f"pos-{uuid.uuid4().hex[:8]}",
@@ -263,7 +271,7 @@ class TradingService:
                     f"Not enough shares: selling {order.quantity:g} "
                     f"{order.ticker}, holding {held:g} (no short selling)"
                 )
-            account.cash = round(account.cash + value, 2)
+            account.cash = round(account.cash + value - fee, 2)
             position.realized_pnl = round(
                 position.realized_pnl
                 + (fill_price - position.entry_price) * order.quantity,
@@ -283,6 +291,7 @@ class TradingService:
 
         order.status = "filled"
         order.filled_price = round(fill_price, 4)
+        order.fee = fee
         order.filled_at = now
         order.updated_at = now
 
@@ -319,6 +328,7 @@ class TradingService:
             "orderType": o.order_type,
             "price": o.price,
             "filledPrice": o.filled_price,
+            "fee": o.fee,
             "status": o.status,
             "timestamp": o.created_at.isoformat() if o.created_at else None,
             "filledAt": o.filled_at.isoformat() if o.filled_at else None,

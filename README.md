@@ -47,7 +47,7 @@ AlphaMind is a full-stack quantitative trading platform: a FastAPI backend servi
 AlphaMind is a working prototype, not a production trading system. Trading is simulated and no broker is connected.
 
 - **Works end to end:** sign-in with accounts stored in the database (every data endpoint needs a token), one paper portfolio per user with stored cash and positions valued at the latest feed price, paper trading where fills move cash and positions, the API, the web dashboard and the mobile app. Quotes and price history come from Yahoo Finance (free, delayed), with every response naming its source. Rule-based backtests run through a real order and portfolio simulator.
-- **Not yet real:** `rl_agent` and `ml_alpha` backtests, and background strategy backtests, run on synthetic prices.
+- **Not yet real:** `rl_agent` and `ml_alpha` backtests run on synthetic prices.
 - **Measured on real data:** the [strategy comparison](#strategy-comparison) and [charts](#charts) below come from Yahoo Finance history and the app's own backtest code, and can be regenerated with one command.
 
 The [feature maturity matrix](#feature-maturity-matrix) gives the detail and the [roadmap](#roadmap) the order of fixes.
@@ -98,7 +98,7 @@ Status: **Working** (does what it says), **Partial** (works with gaps), **Demo d
 | Strategy cards                      | No seeded figures: a strategy's Sharpe, return, drawdown and win rate are empty (N/A) until one of its backtests completes, then show that backtest's result; no invented equity curve                                                                                                                                                                 | `code/backend/app/services/strategy_service.py`, migration `006_unseed_strategy_figures.py`                                                            | Working      | API backtests still use synthetic prices                                                          |
 | Risk metrics                        | Measured from a year of daily closes of the current holdings: historical 1-day 95% VaR and CVaR, Sharpe, Sortino, max drawdown, volatility, beta vs SPY and correlation, with the shared formulas in `app/services/metrics.py`; N/A when not measurable                                                                                                | `code/backend/app/services/risk_service.py`, `code/backend/app/services/metrics.py`, `code/backend/tests/test_metrics.py`                              | Working      | Stress scenarios apply index falls one for one; liquidity and counterparty radar scores are fixed |
 | Research papers, alternative data   | Static lists                                                                                                                                                                                                                                                                                                                                           | `code/backend/app/api/v1/routers/research.py`, `code/backend/app/api/v1/routers/alternative_data.py`                                                   | Demo data    | Real sources, or label them as examples                                                           |
-| Web dashboard                       | 15 pages on a typed API client; shows the market-data source                                                                                                                                                                                                                                                                                           | `web-frontend/src`                                                                                                                                     | Working      | 4 failing Dashboard tests and unsupported marketing claims (Task 8)                               |
+| Web dashboard                       | 15 pages on a typed API client; shows the market-data source, N/A for unmeasured figures, and real-price research charts (equity, drawdown, yearly returns, stock table, correlations, trades)                                                                                                                                                         | `web-frontend/src`, `src/components/ResearchResults.tsx`                                                                                               | Working      | Research charts come from a stored dataset, refreshed with the chart script                       |
 | Mobile app                          | Expo app covering the same areas except strategies                                                                                                                                                                                                                                                                                                     | `mobile-frontend`                                                                                                                                      | Working      | Strategies screen                                                                                 |
 | Research library                    | Risk, execution and analytics modules, mostly not called by the API; several market-data connectors are stubs                                                                                                                                                                                                                                          | `code/backend/risk`, `code/backend/execution`, `code/backend/analytics`, `code/backend/market_data/connectors`                                         | Partial      | Wire in what is used, remove or label the rest                                                    |
 | README charts and strategy table    | Built from stored Yahoo Finance data with the app's backtest code; reproducible and checked by tests                                                                                                                                                                                                                                                   | `scripts/generate_readme_charts.py`, `code/backend/tests/test_readme_charts.py`                                                                        | Working      | Add `rl_agent` and `ml_alpha` once they can run on real prices                                    |
@@ -437,9 +437,9 @@ Measured locally on 2026-12-18 (Python 3.12.3, Node 26.15) with the full `requir
 
 | Suite     | Total | Passed | Failed | Skipped | Notes                                                          |
 | :-------- | ----: | -----: | -----: | ------: | :------------------------------------------------------------- |
-| Backend   |   493 |    492 |      0 |       1 | Without the ML libraries, 11 tests fail or cannot be collected |
+| Backend   |   497 |    496 |      0 |       1 | Without the ML libraries, 11 tests fail or cannot be collected |
 | AI models |   154 |    154 |      0 |       0 |                                                                |
-| Web       |    31 |     31 |      0 |       0 |                                                                |
+| Web       |    35 |     35 |      0 |       0 |                                                                |
 | Mobile    |   137 |    137 |      0 |       0 | Run `npm ci` first                                             |
 
 ## CI/CD Pipeline
@@ -498,17 +498,24 @@ Work on the `shassani` branch, one milestone at a time; each is tested and pushe
 
 Found during Tasks 1–8 and not done, because they need a design decision, an outside service or more time:
 
-- **Background backtests on real prices.** `POST /api/v1/strategies/backtest` (which fills the strategy cards) still uses synthetic prices; `POST /api/v1/backtest/` moved to feed prices in the wind-up.
 - **`rl_agent` and `ml_alpha` on real prices.** Both train on synthetic data, so the strategy table marks them "Not yet measured".
-- **Pending-order matching.** LIMIT and STOP orders are checked only when the portfolio or orders are read; there is no background matcher, and no trading fees beyond slippage.
 - **Risk radar.** Liquidity and counterparty risk are not measured (returned as null and not drawn).
 - **Alternative data feeds.** Satellite, SEC and social modules are research code; no live provider is connected (these need provider accounts and keys).
-- **Token revocation.** Logout only discards the token on the client. The login rate limit is in memory, per server process.
+- **Login rate limit across servers.** The failed-login counter is in memory, per server process; several servers would need a shared store (for example Redis).
 - **App restyle.** A light-theme restyle of the web app was raised during Task 2 and not started.
 
 ## Development Log
 
 Changes made on the `shassani` branch, one task at a time, newest first.
+
+### Real data in the app, order matcher, token revocation (2026-12-18)
+
+- **The app shows the real research data.** `scripts/generate_readme_charts.py` now also writes `web-frontend/src/data/researchData.json` (weekly equity and drawdown of the three SPY backtests, calendar-year returns, buy-and-hold statistics for the 11 tracked stocks, their return correlations, and all 83 backtest fills), from the same stored Yahoo Finance closes as the README charts. `--check` fails if it drifts, and `src/data/researchData.test.ts` checks it against the backtest table. A new `ResearchResults` component draws it: growth of $100,000, drawdown, calendar-year returns, a sortable stock table, a correlation heatmap and the latest trades. It sits on the Research page (all of it), the Strategies page (reference results while your strategies are N/A) and the Home page (performance). The three series use a fixed colour order checked for colour-vision deficiency in light and dark themes.
+- **Strategy-card backtests on real prices.** `POST /api/v1/strategies/backtest` runs momentum and mean reversion on the same feed prices as `POST /api/v1/backtest/` (shared in `app/services/backtest_prices.py`), so the strategy cards fill with real-price results.
+- **Background order matcher.** Pending LIMIT and STOP paper orders are checked every `ORDER_MATCH_INTERVAL_SECONDS` (default 60; 0 turns it off) at the latest feed price, instead of only when someone opens the portfolio (`app/services/order_matcher.py`, started with the app).
+- **Paper commission.** `PAPER_COMMISSION_PCT` (default 0) charges a fee on each fill; it is stored on the order (`fee`) and counted in the cash check.
+- **Logout revokes the token.** Tokens carry an id (`jti`); `POST /api/auth/logout` stores it in `revoked_tokens` until the token would have expired, and revoked tokens get 401. Old revocations are pruned on logout. Alembic migration `007_order_fee_and_revoked_tokens.py` adds the table and the `fee` column (checked: upgrade, downgrade, upgrade on a fresh database).
+- **Tests.** Backend 496 passed, 1 skipped (matcher, fee and logout tests added); web 35/35.
 
 ### Wind-up: quick items from "Left for later" (2026-12-18)
 

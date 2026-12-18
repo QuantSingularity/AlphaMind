@@ -4,6 +4,8 @@ Main FastAPI application for AlphaMind backend.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -21,6 +23,7 @@ from app.api.v1.routers import (
     strategies,
     trading,
 )
+from app.services.order_matcher import match_interval, run_matcher
 from db.session import AsyncSessionLocal, create_all_tables
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -202,8 +205,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("Starting AlphaMind API …")
     await create_all_tables()
     await _seed_demo_data()
+    matcher = None
+    interval = match_interval()
+    if interval > 0:
+        from app.services import get_market_data_service
+
+        matcher = asyncio.create_task(
+            run_matcher(AsyncSessionLocal, await get_market_data_service(), interval)
+        )
+        logger.info("Paper order matcher running every %gs", interval)
     logger.info("API docs available at /docs")
     yield
+    if matcher is not None:
+        matcher.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await matcher
     logger.info("Shutting down AlphaMind API …")
 
 

@@ -21,6 +21,7 @@ import {
 } from "../hooks/useStrategies";
 import { useStrategyEquityCurve } from "../hooks/useStrategies";
 import { useChartPalette, chartTooltipStyle } from "../hooks/useChartPalette";
+import { ResearchResults } from "../components/ResearchResults";
 
 // Strategy figures are null until a backtest measures them: show N/A.
 const numOrNA = (v: number | null | undefined) =>
@@ -450,6 +451,20 @@ export const Strategies: React.FC = () => {
           ))}
         </div>
       )}
+
+      <section className="space-y-4 pt-4">
+        <div>
+          <h2 className="text-xl font-semibold text-ink">
+            Reference backtests on real prices
+          </h2>
+          <p className="mt-1 text-sm text-ink-muted">
+            While your strategies show N/A until you run a backtest, these are
+            measured results of the momentum and mean-reversion rules on five
+            years of SPY.
+          </p>
+        </div>
+        <ResearchResults sections={["performance", "trades"]} />
+      </section>
 
       {selectedStrategy && (
         <StrategyDetail

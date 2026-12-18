@@ -10,10 +10,12 @@ import bcrypt
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from db.models.revoked_token import RevokedToken
 from db.models.user import User
 from db.repositories.user_repository import UserRepository
 from db.session import get_db
 from pydantic import BaseModel
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -66,12 +68,15 @@ class AuthenticationSystem:
             "exp": now + datetime.timedelta(hours=self.token_expiration),
             "iat": now,
             "sub": username,
+            "jti": uuid.uuid4().hex,
         }
         return jwt.encode(payload, self.secret_key, algorithm="HS256")
 
+    def decode_token(self, token: str) -> Dict[str, Any]:
+        return jwt.decode(token, self.secret_key, algorithms=["HS256"])
+
     def verify_token(self, token: str) -> str:
-        payload = jwt.decode(token, self.secret_key, algorithms=["HS256"])
-        return payload["sub"]
+        return self.decode_token(token)["sub"]
 
     @staticmethod
     def public_user(user: User) -> Dict[str, Any]:
@@ -164,10 +169,13 @@ class AuthenticationSystem:
             headers={"WWW-Authenticate": "Bearer"},
         )
         try:
-            username = self.verify_token(credentials.credentials)
+            payload = self.decode_token(credentials.credentials)
         except jwt.InvalidTokenError:  # includes ExpiredSignatureError
             raise invalid
-        user = await UserRepository(session).get_by_username(username)
+        jti = payload.get("jti")
+        if jti and await session.get(RevokedToken, jti) is not None:
+            raise invalid
+        user = await UserRepository(session).get_by_username(payload["sub"])
         if user is None:
             raise invalid
         return user
@@ -318,7 +326,32 @@ async def refresh(
 
 
 @router.post("/logout")
-async def logout() -> Dict[str, Any]:
-    # Tokens are stateless JWTs; the client discards them on logout. This
-    # endpoint exists so clients can signal logout and is a no-op server-side.
+async def logout(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(
+        HTTPBearer(auto_error=False)
+    ),
+    session: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    """Revoke the presented token: it is refused from now until it would
+    have expired. Expired revocations are pruned here."""
+    if credentials is not None:
+        try:
+            payload = get_auth_system().decode_token(credentials.credentials)
+        except jwt.InvalidTokenError:
+            payload = None
+        if payload and payload.get("jti"):
+            now = datetime.datetime.now(datetime.timezone.utc)
+            await session.execute(
+                delete(RevokedToken).where(RevokedToken.expires_at < now)
+            )
+            if await session.get(RevokedToken, payload["jti"]) is None:
+                session.add(
+                    RevokedToken(
+                        jti=payload["jti"],
+                        expires_at=datetime.datetime.fromtimestamp(
+                            payload["exp"], datetime.timezone.utc
+                        ),
+                    )
+                )
+            await session.commit()
     return {"message": "Logged out successfully"}

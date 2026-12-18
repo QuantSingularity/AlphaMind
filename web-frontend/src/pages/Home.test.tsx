@@ -1,13 +1,16 @@
 import { render, screen } from "@testing-library/react";
 import { BrowserRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
+import { ThemeProvider } from "../contexts/ThemeContext";
 import { Home } from "./Home";
 
 const renderHome = () =>
   render(
-    <BrowserRouter>
-      <Home />
-    </BrowserRouter>,
+    <ThemeProvider>
+      <BrowserRouter>
+        <Home />
+      </BrowserRouter>
+    </ThemeProvider>,
   );
 
 describe("Home Page", () => {
@@ -29,17 +32,26 @@ describe("Home Page", () => {
   it("renders backtested performance table", () => {
     renderHome();
     expect(screen.getByText("Backtests on real prices")).toBeInTheDocument();
-    expect(screen.getByText("Sharpe")).toBeInTheDocument();
+    expect(
+      screen.getByRole("columnheader", { name: "Sharpe" }),
+    ).toBeInTheDocument();
     // Real figures from metrics.json, not invented ones.
     expect(
-      screen.getByText("Buy and hold SPY (benchmark)"),
-    ).toBeInTheDocument();
-    expect(screen.getByText("+98.1%")).toBeInTheDocument();
+      screen.getAllByText("Buy and hold SPY (benchmark)").length,
+    ).toBeGreaterThan(0);
+    expect(screen.getAllByText("+98.1%").length).toBeGreaterThan(0);
     expect(screen.queryByText("Win Rate")).not.toBeInTheDocument();
   });
 
   it("renders a primary call to action", () => {
     renderHome();
     expect(screen.getByText(/Get started free/i)).toBeInTheDocument();
+  });
+
+  it("shows the real research charts with their source", () => {
+    renderHome();
+    expect(screen.getByText("Growth of $100,000")).toBeInTheDocument();
+    expect(screen.getByText("Calendar-year returns")).toBeInTheDocument();
+    expect(screen.getByText(/Yahoo Finance daily closes/i)).toBeInTheDocument();
   });
 });

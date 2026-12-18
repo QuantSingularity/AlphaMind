@@ -291,3 +291,50 @@ class TestPositionLimit:
         svc = TradingService(db_session, market=FakeMarket(AAPL=100.0))
         order = await svc.create_order("AAPL", "BUY", 90, "LIMIT", 100.0, account.id)
         assert order["status"] == "filled"
+
+
+@pytest.mark.asyncio
+class TestCommission:
+    async def test_fee_is_charged_on_buy_and_sell(self, db_session, monkeypatch):
+        monkeypatch.setenv("PAPER_COMMISSION_PCT", "0.001")
+        monkeypatch.setenv("MAX_POSITION_PCT", "1.0")
+        account = await new_account(db_session, cash=10_000.0)
+        svc = TradingService(db_session, market=FakeMarket(AAPL=100.0))
+        buy = await svc.create_order("AAPL", "BUY", 10, "LIMIT", 100.0, account.id)
+        assert buy["fee"] == 1.0
+        assert account.cash == 10_000.0 - 1_000.0 - 1.0
+        sell = await svc.create_order("AAPL", "SELL", 10, "LIMIT", 100.0, account.id)
+        assert sell["fee"] == 1.0
+        assert account.cash == 10_000.0 - 2.0
+
+    async def test_no_fee_by_default(self, db_session, monkeypatch):
+        monkeypatch.delenv("PAPER_COMMISSION_PCT", raising=False)
+        account = await new_account(db_session, cash=10_000.0)
+        svc = TradingService(db_session, market=FakeMarket(AAPL=100.0))
+        order = await svc.create_order("AAPL", "BUY", 10, "LIMIT", 100.0, account.id)
+        assert order["fee"] == 0.0
+
+
+@pytest.mark.asyncio
+class TestBackgroundMatcher:
+    async def test_matcher_fills_crossed_limit_orders(self, db_session, db_engine):
+        from app.services.order_matcher import match_all_pending
+        from db.models.order import Order
+        from sqlalchemy.ext.asyncio import async_sessionmaker
+
+        account = await new_account(db_session, cash=10_000.0)
+        market = FakeMarket(AAPL=100.0)
+        svc = TradingService(db_session, market=market)
+        order = await svc.create_order("AAPL", "BUY", 5, "LIMIT", 90.0, account.id)
+        assert order["status"] == "pending"
+        await db_session.commit()
+
+        factory = async_sessionmaker(db_engine, expire_on_commit=False)
+        assert await match_all_pending(factory, market) == 0  # not crossed yet
+        market.prices["AAPL"] = 89.0
+        assert await match_all_pending(factory, market) == 1
+
+        async with factory() as fresh:
+            stored = await fresh.get(Order, order["id"])
+            assert stored.status == "filled"
+            assert stored.filled_price == 89.0

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type React from "react";
 import { useResearchPapers } from "../hooks/useResearch";
+import { ResearchResults } from "../components/ResearchResults";
 import {
   Badge,
   EmptyState,
@@ -32,8 +33,12 @@ export const Research: React.FC = () => {
       <SectionHeading
         eyebrow="Research"
         title="Applied research"
-        subtitle="Papers and working notes behind the models that power AlphaMind."
+        subtitle="Measured results on real market data, then the papers and notes behind the models."
       />
+
+      <ResearchResults />
+
+      <h2 className="pt-4 text-xl font-semibold text-ink">Research library</h2>
 
       {isLoading && (
         <div className="flex justify-center py-20">

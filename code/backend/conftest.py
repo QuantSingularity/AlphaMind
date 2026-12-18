@@ -34,6 +34,8 @@ import os as _os
 
 _os.environ["MARKET_DATA_SOURCE"] = "synthetic"
 _os.environ.pop("POLYGON_API_KEY", None)
+# No background order matcher in tests; they call match_all_pending directly.
+_os.environ["ORDER_MATCH_INTERVAL_SECONDS"] = "0"
 
 # ---------------------------------------------------------------------------
 # Standard-library and third-party imports (db.session intentionally excluded

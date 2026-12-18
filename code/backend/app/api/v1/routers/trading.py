@@ -56,6 +56,7 @@ class Order(BaseModel):
     orderType: str
     price: Optional[float] = None
     filledPrice: Optional[float] = None
+    fee: Optional[float] = None
     status: str
     timestamp: Optional[str] = None
     filledAt: Optional[str] = None

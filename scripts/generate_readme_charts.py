@@ -89,6 +89,8 @@ NOT_MEASURED = {
 }
 
 TRADES_CSV = DATA_DIR / "strategy_trades.csv"
+# Compact copy of the same real data for the web app's research charts.
+WEB_DATA_JSON = ROOT / "web-frontend" / "src" / "data" / "researchData.json"
 TABLE_START = "<!-- generated:strategy-table:start -->"
 TABLE_END = "<!-- generated:strategy-table:end -->"
 
@@ -446,6 +448,71 @@ def readme_with_table(text: str, table: str) -> str:
 # ---------------------------------------------------------------------------
 
 
+def web_dataset(a: Analysis) -> dict:
+    """Everything the web research charts draw, from the same analysis as
+    the README charts: weekly equity and drawdown, calendar-year returns,
+    per-stock statistics, return correlations and every trade."""
+    eq = a.equity
+    weekly = eq.resample("W-FRI").last().dropna()
+    dd = (eq / eq.cummax() - 1).resample("W-FRI").min().dropna()
+
+    def rows(frame: pd.DataFrame, digits: int) -> list[dict]:
+        return [
+            {"date": str(idx.date()), **{c: round(float(v), digits) for c, v in r.items()}}
+            for idx, r in frame.iterrows()
+        ]
+
+    year_end = eq.groupby(eq.index.year).last()
+    start = pd.concat([eq.iloc[[0]], year_end.iloc[:-1]]).set_axis(year_end.index)
+    yearly = [
+        {"year": int(y), **{c: round(float(v), 4) for c, v in r.items()}}
+        for y, r in (year_end / start - 1).iterrows()
+    ]
+
+    rets = a.prices.pct_change().dropna()
+    days = len(rets)
+    assets = []
+    for t in a.prices.columns:
+        px = a.prices[t]
+        total = px.iloc[-1] / px.iloc[0] - 1
+        ann = (1 + total) ** (252 / days) - 1
+        vol = rets[t].std(ddof=1) * np.sqrt(252)
+        assets.append(
+            {
+                "ticker": t,
+                "totalReturn": round(float(total), 4),
+                "annualisedReturn": round(float(ann), 4),
+                "annualisedVolatility": round(float(vol), 4),
+                "sharpeRatio": round(float(rets[t].mean() / rets[t].std(ddof=1) * np.sqrt(252)), 3),
+                "maxDrawdown": round(float(-(px / px.cummax() - 1).min()), 4),
+            }
+        )
+    corr = rets.corr()
+    return {
+        "source": f"{a.provenance['provider']} daily closes (delayed, adjusted)",
+        "period": a.metrics["period"],
+        "instrument": a.metrics["instrument"],
+        "initialCapital": a.metrics["initialCapital"],
+        "strategies": list(eq.columns),
+        "equityWeekly": rows(weekly, 0),
+        "drawdownWeekly": rows(dd, 4),
+        "yearlyReturns": yearly,
+        "assets": assets,
+        "correlation": {
+            "tickers": list(corr.columns),
+            "matrix": [[round(float(v), 2) for v in row] for row in corr.values],
+        },
+        "trades": [
+            {k: (round(float(v), 2) if k == "price" else str(v)) for k, v in r.items()}
+            for r in a.trades.to_dict("records")
+        ],
+    }
+
+
+def web_json(a: Analysis) -> str:
+    return json.dumps(web_dataset(a), separators=(",", ":")) + "\n"
+
+
 def write_outputs(a: Analysis, fresh_prices: bool) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     if fresh_prices:
@@ -466,6 +533,7 @@ def write_outputs(a: Analysis, fresh_prices: bool) -> None:
         a.trades.to_csv(index=False, float_format="%.4f", lineterminator="\n")
     )
     METRICS_JSON.write_text(json.dumps(a.metrics, indent=2) + "\n")
+    WEB_DATA_JSON.write_text(web_json(a))
     README.write_text(readme_with_table(README.read_text(), strategy_table(a.metrics)))
 
 
@@ -473,6 +541,8 @@ def check(a: Analysis) -> list[str]:
     errors = []
     if not METRICS_JSON.exists() or json.loads(METRICS_JSON.read_text()) != a.metrics:
         errors.append(f"{rel(METRICS_JSON)} is out of date")
+    if not WEB_DATA_JSON.exists() or WEB_DATA_JSON.read_text() != web_json(a):
+        errors.append(f"{rel(WEB_DATA_JSON)} is out of date")
     current = normalise_table(readme_table(README.read_text()))
     if current != normalise_table(strategy_table(a.metrics)):
         errors.append(

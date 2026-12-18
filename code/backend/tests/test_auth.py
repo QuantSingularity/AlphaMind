@@ -254,3 +254,21 @@ def test_401_keeps_www_authenticate_header(real_auth):
     resp = client.get("/api/v1/portfolio/")
     assert resp.status_code == 401
     assert resp.headers.get("WWW-Authenticate") == "Bearer"
+
+
+def test_logout_revokes_the_token(real_auth):
+    email = unique("logout")
+    client.post("/api/auth/register", json={"email": email, "password": "pw-123456"})
+    token = client.post(
+        "/api/auth/login", json={"email": email, "password": "pw-123456"}
+    ).json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    assert client.get("/api/v1/portfolio/", headers=headers).status_code == 200
+    assert client.post("/api/auth/logout", headers=headers).status_code == 200
+    assert client.get("/api/v1/portfolio/", headers=headers).status_code == 401
+    # A fresh login still works.
+    again = client.post(
+        "/api/auth/login", json={"email": email, "password": "pw-123456"}
+    ).json()["token"]
+    ok = client.get("/api/v1/portfolio/", headers={"Authorization": f"Bearer {again}"})
+    assert ok.status_code == 200

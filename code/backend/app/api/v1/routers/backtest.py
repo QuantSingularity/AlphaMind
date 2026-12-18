@@ -18,16 +18,13 @@ data).
 import uuid
 from typing import Optional, List
 
-import pandas as pd
 from app.services import (
     StrategyService,
     get_market_data_service,
     get_strategy_service,
 )
-from app.services.backtest_runner import (
-    run_backtest_detailed,
-    run_rule_based_on_prices,
-)
+from app.services.backtest_prices import RULE_BASED, SIMULATED_SOURCE, run_on_feed
+from app.services.backtest_runner import run_backtest_detailed
 from app.services.market_data_service import MarketDataError, MarketDataService
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -94,28 +91,6 @@ class BacktestResult(BaseModel):
 _BACKTEST_STORE: List[dict] = []
 
 
-async def _daily_prices(market: MarketDataService, symbol: str, start: str, end: str):
-    """Daily bars for start..end from the market data feed, as a DataFrame
-    with a DatetimeIndex, plus a label of where they came from."""
-    start_d, end_d = pd.Timestamp(start), pd.Timestamp(end)
-    if end_d <= start_d:
-        raise ValueError("endDate must be after startDate")
-    days = (pd.Timestamp.now().normalize() - start_d).days + 5
-    bars = await market.get_ohlcv(symbol, days=max(days, 10))
-    frame = pd.DataFrame(bars)
-    if frame.empty:
-        raise ValueError(f"No price history for {symbol}")
-    frame.index = pd.to_datetime(frame["timestamp"].str[:10])
-    frame = frame[(frame.index >= start_d) & (frame.index <= end_d)]
-    if len(frame) < 30:
-        raise ValueError(
-            f"Only {len(frame)} trading days of {symbol} in that range; need 30"
-        )
-    first = frame.iloc[0]
-    source = f"{first['source']} ({first['dataType']})"
-    return frame[["open", "high", "low", "close", "volume"]].astype(float), source
-
-
 @router.post("/", response_model=BacktestResult, status_code=201)
 async def run_backtest(
     payload: BacktestRequest,
@@ -134,25 +109,23 @@ async def run_backtest(
     if strategy is None:
         raise HTTPException(status_code=404, detail="Strategy not found")
 
-    price_info = {"symbol": None, "priceSource": "synthetic (simulated prices)"}
+    price_info = {"symbol": None, "priceSource": SIMULATED_SOURCE}
     try:
-        if strategy["type"] in ("momentum", "mean_reversion"):
+        if strategy["type"] in RULE_BASED:
             # Rule-based strategies run on the market data feed's daily
             # closes (delayed Yahoo Finance; labelled synthetic if the feed
             # falls back), not on generated prices.
-            symbol = str(strategy["parameters"].get("symbol") or payload.benchmark)
-            prices, source = await _daily_prices(
-                market, symbol, payload.startDate, payload.endDate
-            )
-            out = run_rule_based_on_prices(
+            out = await run_on_feed(
+                market,
                 strategy["type"],
                 strategy["parameters"],
-                prices,
+                payload.startDate,
+                payload.endDate,
                 payload.initialCapital,
-                symbol=symbol,
+                default_symbol=payload.benchmark,
             )
             metrics = out["stats"]
-            price_info = {"symbol": symbol, "priceSource": source}
+            price_info = {"symbol": out["symbol"], "priceSource": out["priceSource"]}
         else:
             metrics = run_backtest_detailed(
                 strategy_type=strategy["type"],

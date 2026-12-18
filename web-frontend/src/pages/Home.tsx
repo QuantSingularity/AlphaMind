@@ -1,6 +1,7 @@
 import type React from "react";
 import { Link } from "react-router-dom";
 import { Badge, SectionHeading } from "../components/ui";
+import { ResearchResults } from "../components/ResearchResults";
 import {
   BACKTEST_INSTRUMENT,
   BACKTEST_PERIOD,
@@ -228,6 +229,9 @@ export const Home: React.FC = () => {
             The RL agent and ML alpha strategies are not yet measured on real
             prices.
           </p>
+          <div className="mt-12">
+            <ResearchResults sections={["performance"]} />
+          </div>
         </div>
       </section>
 

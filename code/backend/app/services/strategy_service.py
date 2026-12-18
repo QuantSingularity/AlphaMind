@@ -251,6 +251,7 @@ async def run_backtest_in_background(
     end_date: str,
     initial_capital: float,
     session_factory: Any = None,
+    market: Any = None,
 ) -> None:
     """Actually run a backtest and write its result back to the DB.
 
@@ -268,6 +269,7 @@ async def run_backtest_in_background(
     """
     import asyncio
 
+    from app.services.backtest_prices import RULE_BASED, run_on_feed
     from app.services.backtest_runner import run_backtest
 
     if session_factory is None:
@@ -293,17 +295,42 @@ async def run_backtest_in_background(
             except (json.JSONDecodeError, TypeError):
                 parameters = {}
 
-            # run_backtest is synchronous and can run for tens of seconds
-            # (RL training, forecaster training) - push it to a worker
-            # thread so it doesn't block the event loop for other requests.
-            result = await asyncio.to_thread(
-                run_backtest,
-                strategy_type=strategy_type,
-                parameters=parameters,
-                start_date=start_date,
-                end_date=end_date,
-                initial_capital=initial_capital,
-            )
+            if strategy_type in RULE_BASED:
+                # Same feed prices as POST /api/v1/backtest/.
+                if market is None:
+                    from app.services import get_market_data_service
+
+                    market = await get_market_data_service()
+                full = (
+                    await run_on_feed(
+                        market,
+                        strategy_type,
+                        parameters,
+                        start_date,
+                        end_date,
+                        initial_capital,
+                    )
+                )["stats"]
+                result = {
+                    "final_capital": full["finalCapital"],
+                    "total_return": full["totalReturn"],
+                    "sharpe_ratio": full["sharpeRatio"],
+                    "max_drawdown": full["maxDrawdown"],
+                    "total_trades": full["totalTrades"],
+                    "win_rate": full["winRate"],
+                }
+            else:
+                # run_backtest is synchronous and can run for tens of seconds
+                # (RL training, forecaster training) - push it to a worker
+                # thread so it doesn't block the event loop for other requests.
+                result = await asyncio.to_thread(
+                    run_backtest,
+                    strategy_type=strategy_type,
+                    parameters=parameters,
+                    start_date=start_date,
+                    end_date=end_date,
+                    initial_capital=initial_capital,
+                )
 
             await service.complete_backtest(
                 backtest_id,
