@@ -15,7 +15,6 @@ filtering silently dropped it from every response and the chart never had
 data).
 """
 
-import uuid
 from typing import Optional, List
 
 from app.services import (
@@ -141,8 +140,28 @@ async def run_backtest(
     except (ValueError, MarketDataError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    # Store the run so the strategy card shows its latest measured figures
+    # (before, results lived only in this process's memory and the cards
+    # stayed N/A). The full result, equity curve included, is returned here.
+    run = await svc.create_backtest(
+        payload.strategyId,
+        payload.startDate,
+        payload.endDate,
+        payload.initialCapital,
+    )
+    await svc.complete_backtest(
+        run["id"],
+        final_capital=metrics["finalCapital"],
+        total_return=metrics["totalReturn"],
+        sharpe_ratio=metrics.get("sharpeRatio"),
+        max_drawdown=metrics["maxDrawdown"],
+        total_trades=metrics.get("totalTrades"),
+        win_rate=metrics.get("winRate"),
+        equity_curve=metrics.get("equityCurve"),
+    )
+
     result = {
-        "id": f"bt-{uuid.uuid4().hex[:8]}",
+        "id": run["id"],
         "strategyId": payload.strategyId,
         "startDate": payload.startDate,
         "endDate": payload.endDate,

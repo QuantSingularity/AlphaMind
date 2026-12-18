@@ -103,6 +103,28 @@ class TestBacktestUsesFeedPrices:
         assert body["priceSource"] == "synthetic (synthetic)"
         assert body["equityCurve"][0]["date"] >= "2024-01-01"
 
+    def test_backtest_result_is_saved_to_the_strategy(self) -> None:
+        """The strategy card shows the latest measured backtest, not N/A."""
+        body = client.post(
+            "/api/v1/backtest/",
+            json={
+                "strategyId": "strat-001",
+                "startDate": "2024-01-01",
+                "endDate": "2024-12-31",
+                "initialCapital": 100000.0,
+            },
+        ).json()
+        perf = client.get("/api/v1/strategies/strat-001").json()["performance"]
+        assert perf["totalReturn"] == body["totalReturn"]
+        assert perf["maxDrawdown"] == body["maxDrawdown"]
+        curve = client.get("/api/v1/strategies/strat-001/equity-curve").json()
+        assert len(curve["equityCurve"]) == len(body["equityCurve"])
+        assert curve["equityCurve"][-1]["value"] == body["equityCurve"][-1]["equity"]
+        assert curve["basis"].startswith("Latest backtest")
+        runs = client.get("/api/v1/strategies/strat-001/backtests")
+        if runs.status_code == 200:
+            assert any(r["id"] == body["id"] for r in runs.json())
+
     def test_too_short_range_returns_422(self) -> None:
         response = client.post(
             "/api/v1/backtest/",

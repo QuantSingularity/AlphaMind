@@ -100,8 +100,10 @@ GET /api/v1/strategies/
   } ]
 
 GET /api/v1/strategies/{id}/equity-curve
-→ { "equityCurve": [ { "day": number, "value": number, "benchmark": number } ] }
+→ { "equityCurve": [ { "day": "YYYY-MM-DD", "value": number, "benchmark": number } ], "basis" }
 ```
+
+The curve of the strategy's latest completed backtest (stored with the run since migration 009); empty, with `basis` "Not yet measured…", until one has run. `POST /api/v1/backtest/` now stores its run like `POST /api/v1/strategies/backtest` does, so the strategy's figures and curve update after either.
 
 ## Risk - `/api/v1/risk`
 

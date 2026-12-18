@@ -1,5 +1,6 @@
 import type React from "react";
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Area,
   Bar,
@@ -36,8 +37,17 @@ const DEFAULT_CONFIG: BacktestConfig = {
   benchmark: "SPY",
 };
 
+// Ratios a backtest could not measure (no losing trade, no movement) are null.
+const ratioOrNA = (v: number | null | undefined) =>
+  v == null || !Number.isFinite(v) ? "N/A" : v.toFixed(2);
+
 export const Backtest: React.FC = () => {
-  const [config, setConfig] = useState<BacktestConfig>(DEFAULT_CONFIG);
+  // A strategy card's "Run a backtest" link passes ?strategy=<id>.
+  const [searchParams] = useSearchParams();
+  const [config, setConfig] = useState<BacktestConfig>(() => ({
+    ...DEFAULT_CONFIG,
+    strategyId: searchParams.get("strategy") ?? DEFAULT_CONFIG.strategyId,
+  }));
   const [result, setResult] = useState<
     (BacktestResult & { equityCurve?: unknown[] }) | null
   >(null);
@@ -191,41 +201,46 @@ export const Backtest: React.FC = () => {
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-6">
             {[
               {
-                label: "Total Return",
+                label: "Total return",
                 value: formatPercentage(result.totalReturn),
               },
               {
-                label: "Ann. Return",
-                value: formatPercentage(result.annualisedReturn ?? 0),
+                label: "Ann. return",
+                value: formatPercentage(result.annualisedReturn),
               },
               {
                 label: "Sharpe",
-                value: (result.sharpeRatio ?? 0).toFixed(2),
+                value: ratioOrNA(result.sharpeRatio),
               },
               {
                 label: "Sortino",
-                value: (result.sortinoRatio ?? 0).toFixed(2),
+                value: ratioOrNA(result.sortinoRatio),
               },
               {
-                label: "Max DD",
-                value: formatPercentage(Math.abs(result.maxDrawdown ?? 0)),
+                label: "Max drawdown",
+                value:
+                  result.maxDrawdown == null
+                    ? "N/A"
+                    : `-${formatPercentage(Math.abs(result.maxDrawdown))}`,
               },
               {
-                label: "Win Rate",
-                value: formatPercentage(result.winRate ?? 0),
+                label: "Win rate",
+                value: formatPercentage(result.winRate),
               },
               {
-                label: "Final Capital",
+                label: "Final capital",
                 value: formatCurrency(result.finalCapital),
               },
               {
-                label: "Profit Factor",
-                value: (result.profitFactor ?? 0).toFixed(2),
+                label: "Profit factor",
+                value: ratioOrNA(result.profitFactor),
               },
             ].map(({ label, value }) => (
-              <div key={label} className="am-card p-4">
+              <div key={label} className="am-card min-w-0 p-4">
                 <p className="text-xs text-ink-muted">{label}</p>
-                <p className="text-lg font-bold text-ink mt-1">{value}</p>
+                <p className="mt-1 truncate font-mono text-base font-bold tabular-nums text-ink sm:text-lg">
+                  {value}
+                </p>
               </div>
             ))}
           </div>

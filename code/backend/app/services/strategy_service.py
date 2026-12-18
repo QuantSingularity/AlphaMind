@@ -53,17 +53,36 @@ class StrategyService:
     async def get_equity_curve(
         self, strategy_id: str, days: int = 90
     ) -> Dict[str, Any] | None:
-        """A strategy has no stored equity curve: it used to be drawn from
-        random numbers around the seeded figures. Run a backtest
-        (POST /api/v1/backtest/) for a real curve. Returns an empty curve and
-        says so; ``days`` is kept for API compatibility."""
+        """The equity curve of the strategy's latest completed backtest that
+        stored one, as ``{day, value, benchmark}`` points. Empty, and says so,
+        until a backtest has run. ``days`` is kept for API compatibility."""
         s = await self._strategy_repo.get(strategy_id)
         if not s:
             return None
+        runs = [
+            r
+            for r in await self._backtest_repo.get_by_strategy(strategy_id)
+            if r.status == "completed" and r.equity_curve_json
+        ]
+        if not runs:
+            return {
+                "strategyId": strategy_id,
+                "equityCurve": [],
+                "basis": "Not yet measured: run a backtest for an equity curve",
+            }
+        latest = max(runs, key=lambda r: r.completed_at or r.created_at)
+        points = json.loads(latest.equity_curve_json)
         return {
             "strategyId": strategy_id,
-            "equityCurve": [],
-            "basis": "Not yet measured: run a backtest for an equity curve",
+            "equityCurve": [
+                {
+                    "day": p["date"],
+                    "value": p["equity"],
+                    "benchmark": p.get("benchmark"),
+                }
+                for p in points
+            ],
+            "basis": (f"Latest backtest, {latest.start_date} to {latest.end_date}"),
         }
 
     async def create_strategy(
@@ -149,11 +168,27 @@ class StrategyService:
         max_drawdown: float,
         total_trades: int | None,
         win_rate: float | None,
+        equity_curve: List[Dict[str, Any]] | None = None,
     ) -> Dict[str, Any] | None:
         """Mark a backtest as completed with its results."""
+        curve_json = (
+            json.dumps(
+                [
+                    {
+                        "date": p["date"],
+                        "equity": p["equity"],
+                        "benchmark": p.get("benchmark"),
+                    }
+                    for p in equity_curve
+                ]
+            )
+            if equity_curve
+            else None
+        )
         updated = await self._backtest_repo.update(
             backtest_id,
             status="completed",
+            equity_curve_json=curve_json,
             final_capital=final_capital,
             total_return=total_return,
             sharpe_ratio=sharpe_ratio,
@@ -163,8 +198,8 @@ class StrategyService:
             completed_at=datetime.now(timezone.utc),
         )
         if updated is not None:
-            # The strategy card shows its latest measured backtest (synthetic
-            # prices in the API). Figures a backtest does not produce stay empty.
+            # The strategy card shows its latest measured backtest (feed
+            # prices). Figures a backtest does not produce stay empty.
             await self._strategy_repo.update(
                 updated.strategy_id,
                 sharpe_ratio=sharpe_ratio,
@@ -318,6 +353,7 @@ async def run_backtest_in_background(
                     "max_drawdown": full["maxDrawdown"],
                     "total_trades": full["totalTrades"],
                     "win_rate": full["winRate"],
+                    "equity_curve": full.get("equityCurve"),
                 }
             else:
                 # run_backtest is synchronous and can run for tens of seconds
@@ -340,6 +376,7 @@ async def run_backtest_in_background(
                 max_drawdown=result["max_drawdown"],
                 total_trades=result["total_trades"],
                 win_rate=result["win_rate"],
+                equity_curve=result.get("equity_curve"),
             )
             await session.commit()
         except Exception as exc:  # noqa: BLE001 - always record, never crash the worker

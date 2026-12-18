@@ -1,5 +1,6 @@
 import type React from "react";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import {
   Area,
   AreaChart,
@@ -526,6 +527,14 @@ const StrategyCard: React.FC<{
   const equityCurve =
     (curveData?.equityCurve as { day: number; value: number }[] | undefined) ??
     [];
+  const p = strategy.performance;
+  // Figures exist only after a backtest stores them on the strategy.
+  const measured = [
+    p.sharpeRatio,
+    p.totalReturn,
+    p.maxDrawdown,
+    p.winRate,
+  ].some((v) => v != null);
 
   return (
     <div className="am-card am-card-hover overflow-hidden">
@@ -550,23 +559,44 @@ const StrategyCard: React.FC<{
           {equityCurve.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={equityCurve.filter((_, i) => i % 5 === 0)}>
+                {/* Scale to the curve's own range so its shape shows. */}
+                <YAxis hide domain={["dataMin", "dataMax"]} />
                 <Area
                   type="monotone"
                   dataKey="value"
                   stroke={palette.brand}
                   fill={palette.brand}
+                  fillOpacity={0.15}
                   strokeWidth={1.5}
                   dot={false}
+                  isAnimationActive={false}
                 />
               </AreaChart>
             </ResponsiveContainer>
-          ) : (
-            <div className="h-full flex items-center justify-center">
-              <div className="animate-pulse h-2 w-full bg-brand-soft rounded" />
+          ) : curveData ? (
+            <div className="flex h-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-line text-center">
+              <p className="text-xs text-ink-muted">
+                {measured
+                  ? "No equity curve stored for the last run"
+                  : "Not backtested yet"}
+              </p>
+              <Link
+                to={`/backtest?strategy=${encodeURIComponent(strategy.id)}`}
+                className="text-xs font-semibold text-brand hover:underline"
+              >
+                Run a backtest
+              </Link>
             </div>
+          ) : (
+            <div className="am-skeleton h-full" />
           )}
         </div>
 
+        {!measured && (
+          <p className="mb-2 text-center text-[11px] text-ink-faint">
+            Figures appear after the first backtest
+          </p>
+        )}
         <div className="grid grid-cols-4 gap-2 text-center mb-4">
           {[
             {

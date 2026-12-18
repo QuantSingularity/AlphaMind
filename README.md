@@ -396,7 +396,7 @@ Taken from the app's OpenAPI schema. Every data endpoint needs `Authorization: B
 | GET    | `/api/v1/strategies/backtests/{backtest_id}`      | Background backtest result                    | Bearer token   |
 | GET    | `/api/v1/strategies/{strategy_id}/backtests`      | A strategy's backtests                        | Bearer token   |
 | GET    | `/api/v1/strategies/{strategy_id}/performance`    | Strategy performance figures                  | Bearer token   |
-| GET    | `/api/v1/strategies/{strategy_id}/equity-curve`   | Strategy equity curve                         | Bearer token   |
+| GET    | `/api/v1/strategies/{strategy_id}/equity-curve`   | Latest backtest's equity curve                | Bearer token   |
 | POST   | `/api/v1/backtest/`                               | Run a backtest and wait for the result        | Bearer token   |
 | GET    | `/api/v1/backtest/{strategy_id}`                  | Backtest results kept in memory               | Bearer token   |
 | GET    | `/api/v1/risk/metrics`                            | Risk metrics                                  | Bearer token   |
@@ -439,7 +439,7 @@ Measured locally on 2026-12-18 (Python 3.12.3, Node 26.15) with the full `requir
 
 | Suite     | Total | Passed | Failed | Skipped | Notes                                                          |
 | :-------- | ----: | -----: | -----: | ------: | :------------------------------------------------------------- |
-| Backend   |   510 |    509 |      0 |       1 | Without the ML libraries, 11 tests fail or cannot be collected |
+| Backend   |   511 |    510 |      0 |       1 | Without the ML libraries, 11 tests fail or cannot be collected |
 | AI models |   154 |    154 |      0 |       0 |                                                                |
 | Web       |    35 |     35 |      0 |       0 |                                                                |
 | Mobile    |   137 |    137 |      0 |       0 | Run `npm ci` first                                             |
@@ -512,6 +512,15 @@ Found during Tasks 1–8 and not done, because they need a design decision, an o
 ## Development Log
 
 Changes made on the `shassani` branch, one task at a time, newest first.
+
+### Strategy cards fill from backtests (2026-12-18)
+
+- **Why the cards showed N/A.** The strategy figures are empty until a backtest measures them (the seeded figures were removed in Task 8). But the Backtest page's endpoint, `POST /api/v1/backtest/`, kept results only in a Python list in memory: it never stored the run or updated the strategy, so running a backtest in the app left the cards at N/A, and the results vanished on restart. Only the background endpoint, which the web app does not call, saved to the strategy.
+- **Fix.** `POST /api/v1/backtest/` now stores the run and its figures on the strategy. Each run also stores its daily equity curve (new nullable column `backtest_runs.equity_curve_json`, Alembic migration `009_backtest_equity_curve.py`; checked upgrade, downgrade and upgrade on a fresh database), and the card draws the latest run's real curve instead of a bar that pulsed forever.
+- **Card empty state.** A strategy that has never been backtested says "Not backtested yet", with a "Run a backtest" link that opens the Backtest page with that strategy selected. After a run, the cards refresh.
+- **Live check** (dev server, delayed Yahoo prices): Momentum Alpha on SPY, 2019-01-01 to 2023-12-31, +60.5%, Sharpe 0.84, max drawdown 18.8%, win rate 53.8%; the card then showed those figures and the curve.
+- **Backtest page.** Sharpe, Sortino, win rate, profit factor and annualised return showed 0 when they could not be measured (for example, profit factor with no losing trade); they show N/A. The final-capital figure no longer overflows its box.
+- **Tests.** Backend 510 passed, 1 skipped; web 35/35. New: a backtest run from the API updates the strategy's figures and equity curve.
 
 ### UI pass and inspection fixes (2026-12-18)
 

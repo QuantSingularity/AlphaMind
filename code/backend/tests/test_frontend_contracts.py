@@ -113,9 +113,13 @@ def test_strategy_equity_curve_contract():
     assert r.status_code == 200, r.text
     body = r.json()
     _assert_fields(body, ["equityCurve", "basis"], "equity-curve")
-    # No invented curve (Task 8): empty until a backtest measures one.
-    assert body["equityCurve"] == []
-    assert body["basis"].startswith("Not yet measured")
+    # No invented curve (Task 8): empty until a backtest measures one, then
+    # the latest backtest's real curve.
+    if body["equityCurve"]:
+        _assert_fields(body["equityCurve"][0], ["day", "value", "benchmark"], "point")
+        assert body["basis"].startswith("Latest backtest")
+    else:
+        assert body["basis"].startswith("Not yet measured")
 
 
 # ── Risk ─────────────────────────────────────────────────────────────────--

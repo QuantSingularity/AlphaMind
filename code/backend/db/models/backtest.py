@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from db.base import Base
-from sqlalchemy import DateTime, Float, Integer, String, func
+from sqlalchemy import DateTime, Float, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 
@@ -33,6 +33,9 @@ class BacktestRun(Base):
     # pending | running | completed | failed
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
     error_message: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    # Daily [{"date", "equity", "benchmark"}] of the run, as JSON; empty for
+    # runs stored before migration 009.
+    equity_curve_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
