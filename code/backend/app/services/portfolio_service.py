@@ -184,11 +184,17 @@ class PortfolioService:
         pos = await self._repo.get(position_id)
         if pos is None or pos.status != "open" or pos.portfolio_id != portfolio_id:
             return None
-        realized = pos.unrealized_pnl
+        # Sell everything at the latest known price: proceeds go to cash.
+        positions, _, _ = await self._open_positions(portfolio_id)
+        pos = next(p for p in positions if p.id == position_id)
+        account = await self._account(portfolio_id)
+        realized = round((pos.current_price - pos.entry_price) * pos.quantity, 2)
+        account.cash = round(account.cash + pos.quantity * pos.current_price, 2)
         updated = await self._repo.update(
             position_id,
             status="closed",
-            realized_pnl=realized,
+            quantity=0.0,
+            realized_pnl=round(pos.realized_pnl + realized, 2),
             unrealized_pnl=0.0,
             closed_at=datetime.now(timezone.utc),
         )

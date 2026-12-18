@@ -3,7 +3,12 @@
 from typing import Any, Dict, List
 
 from app.api.dependencies import current_portfolio
-from app.services import PortfolioService, get_portfolio_service
+from app.services import (
+    PortfolioService,
+    TradingService,
+    get_portfolio_service,
+    get_trading_service,
+)
 from db.models.portfolio import Portfolio as PortfolioAccount
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -63,8 +68,10 @@ class Portfolio(BaseModel):
 async def get_portfolio(
     svc: PortfolioService = Depends(get_portfolio_service),
     account: PortfolioAccount = Depends(current_portfolio),
+    trading: TradingService = Depends(get_trading_service),
 ) -> Dict[str, Any]:
     """Return current portfolio summary."""
+    await trading.process_pending(account.id)
     return await svc.get_portfolio(account.id)
 
 
@@ -72,8 +79,10 @@ async def get_portfolio(
 async def get_holdings(
     svc: PortfolioService = Depends(get_portfolio_service),
     account: PortfolioAccount = Depends(current_portfolio),
+    trading: TradingService = Depends(get_trading_service),
 ) -> List[Dict[str, Any]]:
     """Return simplified holdings list (used by mobile)."""
+    await trading.process_pending(account.id)
     return await svc.get_holdings(account.id)
 
 
@@ -82,8 +91,10 @@ async def get_performance(
     timeframe: str = "1M",
     svc: PortfolioService = Depends(get_portfolio_service),
     account: PortfolioAccount = Depends(current_portfolio),
+    trading: TradingService = Depends(get_trading_service),
 ) -> Dict[str, Any]:
     """Return portfolio performance metrics and equity curve."""
+    await trading.process_pending(account.id)
     return await svc.get_performance(timeframe=timeframe, portfolio_id=account.id)
 
 
@@ -91,8 +102,10 @@ async def get_performance(
 async def get_positions(
     svc: PortfolioService = Depends(get_portfolio_service),
     account: PortfolioAccount = Depends(current_portfolio),
+    trading: TradingService = Depends(get_trading_service),
 ) -> List[Dict[str, Any]]:
     """Return all open positions."""
+    await trading.process_pending(account.id)
     return await svc.get_positions(account.id)
 
 

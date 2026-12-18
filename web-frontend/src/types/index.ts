@@ -203,6 +203,8 @@ export interface ApiError {
   message: string;
   code: string;
   details?: unknown;
+  /** FastAPI error body field. */
+  detail?: unknown;
 }
 
 export interface User {

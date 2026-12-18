@@ -1,33 +1,60 @@
 """
-Trading service - order submission, cancellation, and lifecycle management.
+Trading service - paper-trading orders for one portfolio.
 
-Orders are persisted to the database via OrderRepository.  When a MARKET
-order is submitted it is immediately "filled" (simulated fill) so the UI
-reflects a realistic order flow.  A fill price is only recorded when a
-reference price is available - if none is provided, filled_price is left
-as None to avoid returning a meaningless $100 sentinel.
+Simulation only: no broker is connected and no real order is ever sent.
 
-LIMIT and STOP orders remain pending until an explicit fill trigger.
+- MARKET orders fill at once at the latest feed price (or, without a feed, the
+  price sent with the order), plus 0.05% slippage against the trader. With no
+  price at all the order is refused rather than filled at a made-up price.
+- LIMIT and STOP orders stay pending until the latest price crosses them:
+  BUY LIMIT fills when the price is at or below the limit, SELL LIMIT at or
+  above it; BUY STOP fills when the price is at or above the stop, SELL STOP
+  at or below it. Pending orders are checked whenever the portfolio or its
+  orders are read (``process_pending``).
+- A fill moves cash and positions: a BUY needs enough cash and adds to (or
+  opens) a position at the average cost; a SELL needs enough shares (no short
+  selling), adds the proceeds to cash and realises the profit or loss.
+  An order that can no longer be paid for when it triggers is "rejected".
 """
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from app.services.market_data_service import MarketDataError, MarketDataService
+from db.models.order import Order
 from db.repositories.order_repository import OrderRepository
+from db.repositories.portfolio_repository import (
+    DEMO_PORTFOLIO_ID,
+    PortfolioRepository,
+)
+from db.repositories.position_repository import PositionRepository
 from sqlalchemy.ext.asyncio import AsyncSession
 
-_DEFAULT_PORTFOLIO_ID = "port-001"
+logger = logging.getLogger(__name__)
+
+_DEFAULT_PORTFOLIO_ID = DEMO_PORTFOLIO_ID
 _SLIPPAGE = 0.0005  # 0.05 % market-order slippage
 
 
-class TradingService:
-    """Handles order creation, retrieval, and cancellation."""
+class OrderRejected(ValueError):
+    """The order cannot be placed or filled (no price, cash or shares)."""
 
-    def __init__(self, session: AsyncSession) -> None:
+
+class TradingService:
+    """Handles order creation, fills, retrieval and cancellation."""
+
+    def __init__(
+        self, session: AsyncSession, market: Optional[MarketDataService] = None
+    ) -> None:
+        self._session = session
         self._repo = OrderRepository(session)
+        self._positions = PositionRepository(session)
+        self._portfolios = PortfolioRepository(session)
+        self._market = market
 
     # ------------------------------------------------------------------
     # Queries
@@ -64,51 +91,77 @@ class TradingService:
         price: Optional[float] = None,
         portfolio_id: str = _DEFAULT_PORTFOLIO_ID,
     ) -> Dict[str, Any]:
-        """
-        Persist a new order.
+        """Place an order. MARKET orders fill now; LIMIT and STOP orders fill
+        now if the price has already crossed, else stay pending.
 
-        MARKET orders are immediately simulated as filled.
-        Fill price = submitted price * (1 + slippage) when a price is given.
-        If no price is given for a market order, filled_price remains None
-        (a live system would fetch the current market price here).
+        Raises OrderRejected when a MARKET order has no price or cannot be
+        paid for, or a LIMIT/STOP order has no positive price."""
+        ticker, side, order_type = ticker.upper(), side.upper(), order_type.upper()
+        if order_type != "MARKET" and (price is None or price <= 0):
+            raise OrderRejected(f"A {order_type} order needs a positive price")
 
-        LIMIT / STOP orders remain pending.
-        """
-        # BUG-9 fix: only apply slippage when caller supplies a reference price.
-        # Using a hard-coded $100 sentinel was semantically wrong.
         now = datetime.now(timezone.utc)
-        order_id = f"ord-{uuid.uuid4().hex[:8]}"
-        is_market = order_type.upper() == "MARKET"
-
-        if is_market and price is not None:
-            filled_price: Optional[float] = round(price * (1 + _SLIPPAGE), 4)
-        else:
-            filled_price = None
-
-        order = await self._repo.create(
-            id=order_id,
+        order = Order(
+            id=f"ord-{uuid.uuid4().hex[:8]}",
             portfolio_id=portfolio_id,
-            ticker=ticker.upper(),
-            side=side.upper(),
-            order_type=order_type.upper(),
+            ticker=ticker,
+            side=side,
+            order_type=order_type,
             quantity=quantity,
             price=price,
-            filled_price=filled_price,
-            status="filled" if is_market else "pending",
+            filled_price=None,
+            status="pending",
             created_at=now,
-            filled_at=now if is_market else None,
             updated_at=now,
         )
+
+        last = await self._latest_price(ticker)
+        if order_type == "MARKET":
+            reference = last if last is not None else price
+            if reference is None:
+                raise OrderRejected(
+                    f"No price available for {ticker}; send a price with the order"
+                )
+            slip = 1 + _SLIPPAGE if side == "BUY" else 1 - _SLIPPAGE
+            await self._fill(order, round(reference * slip, 4))  # raises if unpaid
+        elif last is not None:
+            fill_price = self._trigger_price(order, last)
+            if fill_price is not None:
+                await self._fill(order, fill_price)
+
+        self._session.add(order)
+        await self._session.flush()
         return self._order_to_dict(order)
+
+    async def process_pending(self, portfolio_id: str) -> int:
+        """Fill or reject pending orders whose price has been crossed.
+        Returns how many orders changed. Without a price feed, nothing does."""
+        if self._market is None:
+            return 0
+        changed = 0
+        for order in sorted(
+            await self._repo.get_pending(portfolio_id), key=lambda o: o.created_at
+        ):
+            last = await self._latest_price(order.ticker)
+            fill_price = None if last is None else self._trigger_price(order, last)
+            if fill_price is None:
+                continue
+            try:
+                await self._fill(order, fill_price)
+            except OrderRejected as exc:
+                logger.info("Order %s rejected: %s", order.id, exc)
+                order.status = "rejected"
+                order.updated_at = datetime.now(timezone.utc)
+            changed += 1
+        if changed:
+            await self._session.flush()
+        return changed
 
     async def cancel_order(
         self, order_id: str, portfolio_id: str = _DEFAULT_PORTFOLIO_ID
     ) -> Optional[Dict[str, Any]]:
-        """
-        Cancel a pending order.
-
-        Returns None if the order does not exist or is not cancellable.
-        """
+        """Cancel a pending order. None if it is missing, not the caller's,
+        or no longer pending."""
         order = await self._repo.get(order_id)
         if (
             order is None
@@ -124,6 +177,113 @@ class TradingService:
         if updated is None:
             return None
         return self._order_to_dict(updated)
+
+    # ------------------------------------------------------------------
+    # Fills
+    # ------------------------------------------------------------------
+
+    async def _latest_price(self, ticker: str) -> Optional[float]:
+        if self._market is None:
+            return None
+        try:
+            quote = await self._market.get_quote(ticker)
+        except MarketDataError as exc:
+            logger.warning("No price for %s: %s", ticker, exc)
+            return None
+        return float(quote["last"]) if quote.get("last") else None
+
+    @staticmethod
+    def _trigger_price(order: Order, last: float) -> Optional[float]:
+        """The fill price if *last* crosses the order's price, else None."""
+        limit = order.price
+        if order.order_type == "LIMIT":
+            if order.side == "BUY" and last <= limit:
+                return last
+            if order.side == "SELL" and last >= limit:
+                return last
+        elif order.order_type == "STOP":
+            if order.side == "BUY" and last >= limit:
+                return last
+            if order.side == "SELL" and last <= limit:
+                return last
+        return None
+
+    async def _fill(self, order: Order, fill_price: float) -> None:
+        """Apply a fill to cash and positions, or raise OrderRejected."""
+        account = await self._account(order.portfolio_id)
+        position = await self._positions.get_by_ticker(order.portfolio_id, order.ticker)
+        if position is not None and position.status != "open":
+            position = None
+        value = order.quantity * fill_price
+        now = datetime.now(timezone.utc)
+
+        if order.side == "BUY":
+            if value > account.cash + 1e-9:
+                raise OrderRejected(
+                    f"Not enough cash: order costs {value:,.2f}, "
+                    f"cash is {account.cash:,.2f}"
+                )
+            account.cash = round(account.cash - value, 2)
+            if position is None:
+                await self._positions.create(
+                    id=f"pos-{uuid.uuid4().hex[:8]}",
+                    portfolio_id=order.portfolio_id,
+                    ticker=order.ticker,
+                    quantity=order.quantity,
+                    entry_price=fill_price,
+                    current_price=fill_price,
+                    unrealized_pnl=0.0,
+                    realized_pnl=0.0,
+                    status="open",
+                    opened_at=now,
+                )
+            else:
+                qty = position.quantity + order.quantity
+                position.entry_price = round(
+                    (position.quantity * position.entry_price + value) / qty, 4
+                )
+                position.quantity = qty
+                position.current_price = fill_price
+                position.unrealized_pnl = round(
+                    (fill_price - position.entry_price) * qty, 2
+                )
+        else:  # SELL
+            held = position.quantity if position is not None else 0.0
+            if order.quantity > held + 1e-9:
+                raise OrderRejected(
+                    f"Not enough shares: selling {order.quantity:g} "
+                    f"{order.ticker}, holding {held:g} (no short selling)"
+                )
+            account.cash = round(account.cash + value, 2)
+            position.realized_pnl = round(
+                position.realized_pnl
+                + (fill_price - position.entry_price) * order.quantity,
+                2,
+            )
+            position.quantity = held - order.quantity
+            position.current_price = fill_price
+            if position.quantity <= 1e-9:
+                position.quantity = 0.0
+                position.unrealized_pnl = 0.0
+                position.status = "closed"
+                position.closed_at = now
+            else:
+                position.unrealized_pnl = round(
+                    (fill_price - position.entry_price) * position.quantity, 2
+                )
+
+        order.status = "filled"
+        order.filled_price = round(fill_price, 4)
+        order.filled_at = now
+        order.updated_at = now
+
+    async def _account(self, portfolio_id: str):
+        if portfolio_id == DEMO_PORTFOLIO_ID:
+            return await self._portfolios.get_or_create_demo()
+        account = await self._portfolios.get(portfolio_id)
+        if account is None:
+            raise LookupError(f"Portfolio {portfolio_id} not found")
+        return account
 
     # ------------------------------------------------------------------
     # Helpers

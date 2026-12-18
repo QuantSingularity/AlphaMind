@@ -54,6 +54,10 @@ api.interceptors.response.use(
         message:
           error.response.data?.message ||
           error.response.data?.error ||
+          // FastAPI puts the reason in `detail` (a string for 400/404).
+          (typeof error.response.data?.detail === "string"
+            ? error.response.data.detail
+            : null) ||
           "Server error occurred",
         status,
         data: error.response.data,

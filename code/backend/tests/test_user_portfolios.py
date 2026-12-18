@@ -87,3 +87,66 @@ def test_demo_user_sees_seeded_demo_portfolio(real_auth):
     assert p["id"] == "port-001"
     assert "demo" in p["name"].lower()
     assert p["priceSource"]
+
+
+def test_buy_and_sell_move_cash_and_positions(real_auth):
+    """Paper trading end to end, priced by the (synthetic, in tests) feed."""
+    alice = sign_up()
+
+    def order(side, qty):
+        return client.post(
+            "/api/v1/trading/orders",
+            headers=alice,
+            json={
+                "ticker": "AAPL",
+                "side": side,
+                "quantity": qty,
+                "orderType": "MARKET",
+            },
+        )
+
+    bought = order("BUY", 10)
+    assert bought.status_code == 201, bought.text
+    fill = bought.json()["filledPrice"]
+    p = client.get("/api/v1/portfolio/", headers=alice).json()
+    assert p["cash"] == round(100_000 - 10 * fill, 2)
+    positions = client.get("/api/v1/portfolio/positions", headers=alice).json()
+    assert [(x["ticker"], x["quantity"]) for x in positions] == [("AAPL", 10)]
+
+    assert order("SELL", 11).status_code == 400  # more than held
+    assert order("SELL", 10).status_code == 201
+    assert client.get("/api/v1/portfolio/positions", headers=alice).json() == []
+    assert client.get("/api/v1/portfolio/", headers=alice).json()["cash"] < 100_000
+
+
+def test_buy_beyond_cash_is_400(real_auth):
+    resp = client.post(
+        "/api/v1/trading/orders",
+        headers=sign_up(),
+        json={
+            "ticker": "AAPL",
+            "side": "BUY",
+            "quantity": 1_000_000,
+            "orderType": "MARKET",
+        },
+    )
+    assert resp.status_code == 400
+    assert "Not enough cash" in resp.json()["detail"]
+
+
+def test_closing_a_position_credits_cash(real_auth):
+    alice = sign_up()
+    client.post(
+        "/api/v1/trading/orders",
+        headers=alice,
+        json={"ticker": "MSFT", "side": "BUY", "quantity": 5, "orderType": "MARKET"},
+    )
+    pos = client.get("/api/v1/portfolio/positions", headers=alice).json()[0]
+    before = client.get("/api/v1/portfolio/", headers=alice).json()["cash"]
+    closed = client.post(
+        f"/api/v1/portfolio/positions/{pos['id']}/close", headers=alice
+    )
+    assert closed.status_code == 200
+    after = client.get("/api/v1/portfolio/", headers=alice).json()
+    assert after["cash"] == round(before + 5 * pos["currentPrice"], 2)
+    assert after["allocation"] == []

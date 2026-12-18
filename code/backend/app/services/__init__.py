@@ -39,7 +39,8 @@ async def get_portfolio_service(
 async def get_trading_service(
     session: AsyncSession = Depends(get_db),
 ) -> TradingService:
-    return TradingService(session)
+    # Paper trading: fills use the latest feed price; no broker is involved.
+    return TradingService(session, market=_market_data_service)
 
 
 async def get_strategy_service(

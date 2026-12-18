@@ -204,7 +204,7 @@ GET /api/v1/market-data/status
 
 ## Trading - `/api/v1/trading`
 
-Trading is simulated in-process; there is no live broker.
+Trading is simulated in-process (paper trading); there is no live broker.
 
 ```text
 GET    /api/v1/trading/orders            → [ Order ]
@@ -228,7 +228,12 @@ Order:
 }
 ```
 
-`MARKET` orders fill immediately and cannot be cancelled. `LIMIT` and `STOP` orders stay `pending` and can be cancelled with `DELETE`.
+Paper trading only; no order reaches a broker.
+
+- `MARKET` orders fill at once at the latest feed price plus 0.05% slippage (the submitted `price` is used only when no feed price exists) and cannot be cancelled.
+- `LIMIT` and `STOP` orders stay `pending` until the latest price crosses them (BUY LIMIT at or below, SELL LIMIT at or above, BUY STOP at or above, SELL STOP at or below). They are checked when placed and whenever the portfolio or the order list is read, and can be cancelled with `DELETE` while pending.
+- A fill moves the portfolio's cash and positions. Not enough cash or shares returns 400 with the reason (no short selling); a pending order that triggers without enough cash or shares becomes `rejected`.
+- Status values: `pending`, `filled`, `cancelled`, `rejected`.
 
 ## Research - `/api/v1/research`
 

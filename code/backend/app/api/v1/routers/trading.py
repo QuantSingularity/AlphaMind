@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Optional
 
 from app.api.dependencies import current_portfolio
 from app.services import TradingService, get_trading_service
+from app.services.trading_service import OrderRejected
 from db.models.portfolio import Portfolio as PortfolioAccount
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, field_validator
@@ -72,6 +73,7 @@ async def get_orders(
     account: PortfolioAccount = Depends(current_portfolio),
 ) -> List[Dict[str, Any]]:
     """Return all orders, optionally filtered by status."""
+    await svc.process_pending(account.id)
     return await svc.get_orders(portfolio_id=account.id, status=status)
 
 
@@ -94,15 +96,20 @@ async def create_order(
     svc: TradingService = Depends(get_trading_service),
     account: PortfolioAccount = Depends(current_portfolio),
 ) -> Dict[str, Any]:
-    """Submit a new trading order."""
-    return await svc.create_order(
-        ticker=payload.ticker,
-        side=payload.side,
-        quantity=payload.quantity,
-        order_type=payload.orderType,
-        price=payload.price,
-        portfolio_id=account.id,
-    )
+    """Place a paper-trading order (simulation only, no broker). 400 when it
+    has no price or cannot be paid for."""
+    await svc.process_pending(account.id)
+    try:
+        return await svc.create_order(
+            ticker=payload.ticker,
+            side=payload.side,
+            quantity=payload.quantity,
+            order_type=payload.orderType,
+            price=payload.price,
+            portfolio_id=account.id,
+        )
+    except OrderRejected as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.delete("/orders/{order_id}", status_code=204)

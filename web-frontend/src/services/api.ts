@@ -67,6 +67,10 @@ class ApiService {
         const apiError: ApiError = {
           message:
             error.response?.data?.message ||
+            // FastAPI puts the reason in `detail` (a string for 400/404).
+            (typeof error.response?.data?.detail === "string"
+              ? error.response.data.detail
+              : undefined) ||
             error.message ||
             "An error occurred",
           code: error.response?.data?.code || error.code || "UNKNOWN_ERROR",
