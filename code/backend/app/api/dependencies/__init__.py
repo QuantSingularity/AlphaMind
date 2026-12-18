@@ -7,7 +7,9 @@ from typing import Any, Dict
 from db.session import get_db
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from infrastructure.auth.authentication import get_auth_system
+from db.models.portfolio import Portfolio
+from db.repositories.portfolio_repository import PortfolioRepository
+from infrastructure.auth.authentication import DEMO_USERNAME, get_auth_system
 from sqlalchemy.ext.asyncio import AsyncSession
 
 security = HTTPBearer(auto_error=False)
@@ -49,3 +51,18 @@ async def optional_user(
         return await get_current_user(credentials, session)
     except HTTPException:
         return {}
+
+
+async def current_portfolio(
+    user: Dict[str, Any] = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> Portfolio:
+    """FastAPI dependency: the signed-in user's paper portfolio, created on
+    first use. The demo user gets the shared, seeded demo portfolio."""
+    repo = PortfolioRepository(session)
+    if user.get("username") == DEMO_USERNAME:
+        portfolio = await repo.get_or_create_demo()
+    else:
+        portfolio = await repo.get_or_create_for_user(user["id"])
+    await session.commit()
+    return portfolio

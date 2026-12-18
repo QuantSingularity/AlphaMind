@@ -97,6 +97,8 @@ export default function HomeScreen() {
     // Older shapes used `value`; fall back so both contracts render correctly.
     const totalValue = data.totalValue ?? data.value ?? 0;
     const cash = data.cash ?? 0;
+    // null means today's change is not known (no previous close): show N/A.
+    const dailyKnown = data.dailyPnL != null;
     const dailyPnLNum = data.dailyPnL ?? 0;
     const totalPnLNum = data.totalPnL ?? 0;
 
@@ -124,14 +126,14 @@ export default function HomeScreen() {
       {
         title: "Portfolio Value",
         value: `$${totalValue.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-        change: pct(dailyPnLPercent),
+        change: dailyKnown ? pct(dailyPnLPercent) : "N/A",
         changeColor: dailyColor,
         icon: "chart-line",
       },
       {
         title: "Daily P&L",
-        value: signed(dailyPnLNum),
-        change: pct(dailyPnLPercent),
+        value: dailyKnown ? signed(dailyPnLNum) : "N/A",
+        change: dailyKnown ? pct(dailyPnLPercent) : "",
         changeColor: dailyColor,
         icon: "trending-up",
       },

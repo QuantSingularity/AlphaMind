@@ -59,11 +59,15 @@ POST /api/auth/demo      → { "token", "user" }   (development only)
 ```text
 GET /api/v1/portfolio/
 → {
+    "id": string, "name": string,
     "totalValue": number,
-    "cash": number,
-    "dailyPnL": number,
+    "cash": number,                 // stored paper cash
+    "initialCapital": number,
+    "dailyPnL": number | null,      // null when a previous close is missing
     "totalPnL": number,
-    "allocation": [ { "ticker": string, "value": number, "percentage": number } ]
+    "allocation": [ { "ticker": string, "value": number, "percentage": number } ],
+    "priceSource": string,          // e.g. "yahoo_finance (delayed)", "stored"
+    "pricesAsOf": string | null
   }
 
 GET /api/v1/portfolio/positions
@@ -75,9 +79,12 @@ GET /api/v1/portfolio/holdings
 GET /api/v1/portfolio/performance
 → {
     "equityCurve": [ { "timestamp": string, "value": number } ],
-    "metrics": { "sharpeRatio": number, ... }
+    "metrics": { "sharpeRatio": number, ... },
+    "basis": string   // current holdings at past closes; not past trading
   }
 ```
+
+Every signed-in user has one paper portfolio, created on first use with $100,000 of paper cash. Another user's portfolio, position or order ID returns 404.
 
 ## Strategies - `/api/v1/strategies`
 

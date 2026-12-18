@@ -108,9 +108,14 @@ export interface Portfolio {
   totalValue: number;
   cash: number;
   positions: Position[];
-  dailyPnL: number;
+  /** null when a holding has no previous close: shown as N/A. */
+  dailyPnL: number | null;
   totalPnL: number;
   allocation: AssetAllocation[];
+  initialCapital?: number;
+  /** e.g. "yahoo_finance (delayed)", "synthetic (synthetic)" or "stored". */
+  priceSource?: string;
+  pricesAsOf?: string | null;
 }
 
 export interface AssetAllocation {

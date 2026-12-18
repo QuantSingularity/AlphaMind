@@ -32,7 +32,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 async def get_portfolio_service(
     session: AsyncSession = Depends(get_db),
 ) -> PortfolioService:
-    return PortfolioService(session)
+    # Revalue positions at the latest feed price on every portfolio read.
+    return PortfolioService(session, market=_market_data_service)
 
 
 async def get_trading_service(

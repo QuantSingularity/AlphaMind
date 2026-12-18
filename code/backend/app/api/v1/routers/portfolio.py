@@ -2,7 +2,9 @@
 
 from typing import Any, Dict, List
 
+from app.api.dependencies import current_portfolio
 from app.services import PortfolioService, get_portfolio_service
+from db.models.portfolio import Portfolio as PortfolioAccount
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
@@ -41,9 +43,15 @@ class Portfolio(BaseModel):
     name: str
     totalValue: float
     cash: float
-    dailyPnL: float
+    initialCapital: float
+    # None when a previous close is missing for a holding.
+    dailyPnL: float | None
     totalPnL: float
     allocation: List[AssetAllocation]
+    # Where position prices came from, e.g. "yahoo_finance (delayed)",
+    # "synthetic (synthetic)" or "stored" when the feed was unavailable.
+    priceSource: str
+    pricesAsOf: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -54,43 +62,48 @@ class Portfolio(BaseModel):
 @router.get("/", response_model=Portfolio)
 async def get_portfolio(
     svc: PortfolioService = Depends(get_portfolio_service),
+    account: PortfolioAccount = Depends(current_portfolio),
 ) -> Dict[str, Any]:
     """Return current portfolio summary."""
-    return await svc.get_portfolio()
+    return await svc.get_portfolio(account.id)
 
 
 @router.get("/holdings")
 async def get_holdings(
     svc: PortfolioService = Depends(get_portfolio_service),
+    account: PortfolioAccount = Depends(current_portfolio),
 ) -> List[Dict[str, Any]]:
     """Return simplified holdings list (used by mobile)."""
-    return await svc.get_holdings()
+    return await svc.get_holdings(account.id)
 
 
 @router.get("/performance")
 async def get_performance(
     timeframe: str = "1M",
     svc: PortfolioService = Depends(get_portfolio_service),
+    account: PortfolioAccount = Depends(current_portfolio),
 ) -> Dict[str, Any]:
     """Return portfolio performance metrics and equity curve."""
-    return await svc.get_performance(timeframe=timeframe)
+    return await svc.get_performance(timeframe=timeframe, portfolio_id=account.id)
 
 
 @router.get("/positions", response_model=List[Position])
 async def get_positions(
     svc: PortfolioService = Depends(get_portfolio_service),
+    account: PortfolioAccount = Depends(current_portfolio),
 ) -> List[Dict[str, Any]]:
     """Return all open positions."""
-    return await svc.get_positions()
+    return await svc.get_positions(account.id)
 
 
 @router.get("/positions/{position_id}", response_model=Position)
 async def get_position(
     position_id: str,
     svc: PortfolioService = Depends(get_portfolio_service),
+    account: PortfolioAccount = Depends(current_portfolio),
 ) -> Dict[str, Any]:
     """Return a single position by ID."""
-    pos = await svc.get_position(position_id)
+    pos = await svc.get_position(position_id, account.id)
     if pos is None:
         raise HTTPException(status_code=404, detail="Position not found")
     return pos
@@ -100,9 +113,10 @@ async def get_position(
 async def close_position(
     position_id: str,
     svc: PortfolioService = Depends(get_portfolio_service),
+    account: PortfolioAccount = Depends(current_portfolio),
 ) -> Dict[str, Any]:
     """Close an open position and realise its PnL."""
-    result = await svc.close_position(position_id)
+    result = await svc.close_position(position_id, account.id)
     if result is None:
         raise HTTPException(
             status_code=404, detail="Position not found or already closed"
@@ -115,8 +129,9 @@ async def close_position(
 async def get_portfolio_by_id(
     portfolio_id: str,
     svc: PortfolioService = Depends(get_portfolio_service),
+    account: PortfolioAccount = Depends(current_portfolio),
 ) -> Dict[str, Any]:
-    """Return a portfolio summary by ID (single-portfolio backend)."""
-    summary = await svc.get_portfolio()
-    summary["id"] = portfolio_id
-    return summary
+    """Return the caller's portfolio by ID; any other ID is not found."""
+    if portfolio_id != account.id:
+        raise HTTPException(status_code=404, detail="Portfolio not found")
+    return await svc.get_portfolio(account.id)

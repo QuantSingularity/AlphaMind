@@ -1,30 +1,94 @@
 """
-Portfolio service - business logic for portfolio aggregation, equity curves,
-and performance metrics.
+Portfolio service - portfolio summary, positions and performance for one
+paper portfolio.
 
-All data is read from and written to the database via the PositionRepository.
-No in-memory state is kept here.
+Cash and starting capital come from the ``portfolios`` table; positions from
+the ``positions`` table. When a MarketDataService is supplied, open positions
+are revalued at the latest price from the market data feed (delayed or end of
+day for Yahoo Finance, labelled synthetic when the feed is unavailable) and
+the new prices are saved. Without one, the stored prices are used.
 """
 
 from __future__ import annotations
 
+import logging
 import math
-from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
 
+from app.services.market_data_service import MarketDataError, MarketDataService
+from db.models.portfolio import Portfolio
+from db.repositories.portfolio_repository import (
+    DEMO_PORTFOLIO_ID,
+    PortfolioRepository,
+)
 from db.repositories.position_repository import PositionRepository
 from sqlalchemy.ext.asyncio import AsyncSession
 
-_DEFAULT_PORTFOLIO_ID = "port-001"
-_INITIAL_CAPITAL = 100_000.0
-_CASH = 25_430.50
+logger = logging.getLogger(__name__)
+
+_DEFAULT_PORTFOLIO_ID = DEMO_PORTFOLIO_ID
+# Calendar days of history per performance timeframe.
+_TIMEFRAME_DAYS = {"1W": 7, "1M": 30, "3M": 90, "6M": 182, "1Y": 365}
+STORED_PRICES = "stored"
 
 
 class PortfolioService:
     """Encapsulates all portfolio-level read/write operations."""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(
+        self, session: AsyncSession, market: Optional[MarketDataService] = None
+    ) -> None:
         self._repo = PositionRepository(session)
+        self._portfolios = PortfolioRepository(session)
+        self._market = market
+
+    async def _account(self, portfolio_id: str) -> Portfolio:
+        if portfolio_id == DEMO_PORTFOLIO_ID:
+            return await self._portfolios.get_or_create_demo()
+        account = await self._portfolios.get(portfolio_id)
+        if account is None:
+            raise LookupError(f"Portfolio {portfolio_id} not found")
+        return account
+
+    async def _open_positions(self, portfolio_id: str):
+        """Open positions revalued at the latest price, if a feed is set.
+
+        Returns (positions, previous closes by ticker, price info)."""
+        positions = list(await self._repo.get_open_positions(portfolio_id))
+        prev_close: Dict[str, float] = {}
+        info: Dict[str, Any] = {"priceSource": STORED_PRICES, "pricesAsOf": None}
+        if self._market is not None and positions:
+            try:
+                quotes = await self._market.get_quotes(
+                    sorted({p.ticker for p in positions})
+                )
+            except MarketDataError as exc:
+                logger.warning("Using stored prices: %s", exc)
+                quotes = []
+            by_ticker = {q["ticker"]: q for q in quotes}
+            sources, dates = set(), set()
+            for p in positions:
+                q = by_ticker.get(p.ticker)
+                if q is None or not q.get("last"):
+                    continue
+                p.current_price = float(q["last"])
+                p.unrealized_pnl = round(
+                    (p.current_price - p.entry_price) * p.quantity, 2
+                )
+                if q.get("previousClose"):
+                    prev_close[p.ticker] = float(q["previousClose"])
+                sources.add(f"{q['source']} ({q['dataType']})")
+                dates.add(q.get("asOf"))
+            if sources:
+                info = {
+                    "priceSource": ", ".join(sorted(sources)),
+                    "pricesAsOf": max(d for d in dates if d) if any(dates) else None,
+                }
+        total = sum(p.quantity * p.current_price for p in positions)
+        for p in positions:
+            p.weight = round(p.quantity * p.current_price / total, 6) if total else 0.0
+        return positions, prev_close, info
 
     # ------------------------------------------------------------------
     # Portfolio summary
@@ -34,11 +98,24 @@ class PortfolioService:
         self, portfolio_id: str = _DEFAULT_PORTFOLIO_ID
     ) -> Dict[str, Any]:
         """Return a portfolio summary dict suitable for the API response."""
-        positions = await self._repo.get_open_positions(portfolio_id)
+        account = await self._account(portfolio_id)
+        positions, prev_close, info = await self._open_positions(portfolio_id)
         total_pos_value = sum(p.quantity * p.current_price for p in positions)
-        total_value = total_pos_value + _CASH
-        daily_pnl = sum(p.unrealized_pnl * 0.04 for p in positions)
+        total_value = total_pos_value + account.cash
         total_pnl = sum(p.unrealized_pnl for p in positions)
+        # Today's change needs a previous close for every holding; without
+        # one it is not known, so it is reported as missing, not as zero.
+        daily_pnl = None
+        if positions and all(p.ticker in prev_close for p in positions):
+            daily_pnl = round(
+                sum(
+                    p.quantity * (p.current_price - prev_close[p.ticker])
+                    for p in positions
+                ),
+                2,
+            )
+        elif not positions:
+            daily_pnl = 0.0
 
         allocation = [
             {
@@ -54,13 +131,15 @@ class PortfolioService:
         ]
 
         return {
-            "id": portfolio_id,
-            "name": "AlphaMind Main Portfolio",
+            "id": account.id,
+            "name": account.name,
             "totalValue": round(total_value, 2),
-            "cash": _CASH,
-            "dailyPnL": round(daily_pnl, 2),
+            "cash": round(account.cash, 2),
+            "initialCapital": account.initial_capital,
+            "dailyPnL": daily_pnl,
             "totalPnL": round(total_pnl, 2),
             "allocation": allocation,
+            **info,
         }
 
     # ------------------------------------------------------------------
@@ -70,7 +149,7 @@ class PortfolioService:
     async def get_holdings(
         self, portfolio_id: str = _DEFAULT_PORTFOLIO_ID
     ) -> List[Dict[str, Any]]:
-        positions = await self._repo.get_open_positions(portfolio_id)
+        positions, _, _ = await self._open_positions(portfolio_id)
         return [
             {
                 "symbol": p.ticker,
@@ -88,18 +167,22 @@ class PortfolioService:
     async def get_positions(
         self, portfolio_id: str = _DEFAULT_PORTFOLIO_ID
     ) -> List[Dict[str, Any]]:
-        positions = await self._repo.get_open_positions(portfolio_id)
+        positions, _, _ = await self._open_positions(portfolio_id)
         return [self._position_to_dict(p) for p in positions]
 
-    async def get_position(self, position_id: str) -> Dict[str, Any] | None:
+    async def get_position(
+        self, position_id: str, portfolio_id: str = _DEFAULT_PORTFOLIO_ID
+    ) -> Dict[str, Any] | None:
         pos = await self._repo.get(position_id)
-        if pos is None:
+        if pos is None or pos.portfolio_id != portfolio_id:
             return None
         return self._position_to_dict(pos)
 
-    async def close_position(self, position_id: str) -> Dict[str, Any] | None:
+    async def close_position(
+        self, position_id: str, portfolio_id: str = _DEFAULT_PORTFOLIO_ID
+    ) -> Dict[str, Any] | None:
         pos = await self._repo.get(position_id)
-        if pos is None or pos.status != "open":
+        if pos is None or pos.status != "open" or pos.portfolio_id != portfolio_id:
             return None
         realized = pos.unrealized_pnl
         updated = await self._repo.update(
@@ -125,17 +208,54 @@ class PortfolioService:
         timeframe: str = "1M",
         portfolio_id: str = _DEFAULT_PORTFOLIO_ID,
     ) -> Dict[str, Any]:
-        """Return performance metrics and an equity curve for the given timeframe."""
-        days_map = {"1W": 7, "1M": 30, "3M": 90, "6M": 180, "1Y": 252}
-        days = days_map.get(timeframe, 30)
+        """Value of the current holdings plus cash at each daily close of the
+        timeframe. This shows how today's portfolio would have moved; it is
+        not a record of past trading (there is no trade history yet)."""
+        days = _TIMEFRAME_DAYS.get(timeframe, 30)
+        account = await self._account(portfolio_id)
+        positions, _, info = await self._open_positions(portfolio_id)
+        basis = "Current holdings valued at past daily closes, plus current cash"
+        equity_curve: List[Dict[str, Any]] = []
+        if self._market is not None:
+            try:
+                equity_curve = await self._holdings_curve(positions, account.cash, days)
+            except MarketDataError as exc:
+                logger.warning("No price history for the equity curve: %s", exc)
+        total_value = account.cash + sum(
+            p.quantity * p.current_price for p in positions
+        )
+        metrics = self._compute_metrics(equity_curve)
+        if metrics:
+            metrics["totalReturn"] = round(
+                (total_value - account.initial_capital) / account.initial_capital, 4
+            )
+        return {
+            "equityCurve": equity_curve,
+            "metrics": metrics,
+            "basis": basis if equity_curve else "Not yet measured: no price history",
+            **info,
+        }
 
-        positions = await self._repo.get_open_positions(portfolio_id)
-        total_pnl = sum(p.unrealized_pnl for p in positions)
-
-        equity_curve = self._generate_equity_curve(days, total_pnl)
-        metrics = self._compute_metrics(equity_curve, total_pnl)
-
-        return {"equityCurve": equity_curve, "metrics": metrics}
+    async def _holdings_curve(
+        self, positions: List[Any], cash: float, days: int
+    ) -> List[Dict[str, Any]]:
+        if not positions:
+            return []
+        closes: Dict[str, Dict[str, float]] = {}
+        for p in positions:
+            bars = await self._market.get_ohlcv(p.ticker, days=days)
+            closes[p.ticker] = {b["timestamp"][:10]: b["close"] for b in bars}
+        # Only dates where every holding has a close; never fill gaps.
+        dates = sorted(set.intersection(*(set(c) for c in closes.values())))
+        return [
+            {
+                "timestamp": d,
+                "value": round(
+                    cash + sum(p.quantity * closes[p.ticker][d] for p in positions), 2
+                ),
+            }
+            for d in dates
+        ]
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -160,24 +280,7 @@ class PortfolioService:
         }
 
     @staticmethod
-    def _generate_equity_curve(days: int, total_pnl: float) -> List[Dict[str, Any]]:
-        """Deterministic equity curve derived from realised PnL drift."""
-        base = _INITIAL_CAPITAL
-        daily_drift = total_pnl / max(days, 1) / base
-        points: List[Dict[str, Any]] = []
-        value = base
-        now = datetime.now(timezone.utc)
-        for i in range(days):
-            noise = math.sin(i * 0.3) * 0.002 + math.cos(i * 0.7) * 0.001
-            value *= 1 + daily_drift + noise
-            ts = (now - timedelta(days=days - i)).strftime("%Y-%m-%d")
-            points.append({"timestamp": ts, "value": round(value, 2)})
-        return points
-
-    @staticmethod
-    def _compute_metrics(
-        equity_curve: List[Dict[str, Any]], total_pnl: float
-    ) -> Dict[str, Any]:
+    def _compute_metrics(equity_curve: List[Dict[str, Any]]) -> Dict[str, Any]:
         """Compute risk-adjusted performance metrics from the equity curve."""
         values = [p["value"] for p in equity_curve]
         if len(values) < 2:
@@ -226,6 +329,5 @@ class PortfolioService:
             "volatility": round(ann_vol, 4),
             "alpha": round(ann_return - 0.08 * 0.88, 4),  # simplified CAPM alpha
             "beta": 0.88,
-            "totalReturn": round(total_pnl / _INITIAL_CAPITAL, 4),
             "winRate": round(win_rate, 4),
         }

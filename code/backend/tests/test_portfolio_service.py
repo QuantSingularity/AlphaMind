@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import pytest
+from app.services.market_data_service import MarketDataService
 from app.services.portfolio_service import PortfolioService
+from db.repositories.portfolio_repository import PortfolioRepository
 from tests.conftest import seed_positions
 
 
@@ -113,46 +115,83 @@ class TestPortfolioService:
         r2 = await svc.close_position("pos-001")
         assert r2 is None
 
-    async def test_performance_returns_equity_curve(self, db_session):
+    async def test_performance_without_a_feed_is_not_measured(self, db_session):
         await seed_positions(db_session)
-        svc = PortfolioService(db_session)
+        perf = await PortfolioService(db_session).get_performance(timeframe="1M")
+        assert perf["equityCurve"] == []
+        assert perf["metrics"] == {}
+        assert perf["basis"].startswith("Not yet measured")
+
+    async def test_performance_values_holdings_at_past_closes(self, db_session):
+        await seed_positions(db_session)
+        market = MarketDataService(mode="synthetic")
+        svc = PortfolioService(db_session, market=market)
         perf = await svc.get_performance(timeframe="1M")
-
-        assert "equityCurve" in perf
-        assert "metrics" in perf
-        assert len(perf["equityCurve"]) == 30
-
-    async def test_performance_equity_curve_length_matches_timeframe(self, db_session):
-        await seed_positions(db_session)
-        svc = PortfolioService(db_session)
-        for tf, expected_days in [("1W", 7), ("3M", 90), ("1Y", 252)]:
-            perf = await svc.get_performance(timeframe=tf)
-            assert len(perf["equityCurve"]) == expected_days, f"Failed for {tf}"
-
-    async def test_metrics_keys_present(self, db_session):
-        await seed_positions(db_session)
-        svc = PortfolioService(db_session)
-        perf = await svc.get_performance(timeframe="3M")
-        metrics = perf["metrics"]
-
-        for key in (
-            "sharpeRatio",
-            "sortinoRatio",
-            "maxDrawdown",
-            "volatility",
-            "winRate",
-            "alpha",
-            "beta",
-            "totalReturn",
-            "annualisedReturn",
-        ):
-            assert key in metrics, f"Missing metric: {key}"
-
-    async def test_win_rate_in_valid_range(self, db_session):
-        await seed_positions(db_session)
-        svc = PortfolioService(db_session)
-        perf = await svc.get_performance(timeframe="1M")
+        curve = perf["equityCurve"]
+        assert 15 <= len(curve) <= 23  # trading days in 30 calendar days
+        bars = {
+            t: {b["timestamp"][:10]: b["close"] for b in await market.get_ohlcv(t, 30)}
+            for t in ("AAPL", "MSFT", "TSLA")
+        }
+        day = curve[0]["timestamp"]
+        expected = (
+            25_430.50
+            + 100 * bars["AAPL"][day]
+            + 50 * bars["MSFT"][day]
+            + 30 * bars["TSLA"][day]
+        )
+        assert curve[0]["value"] == pytest.approx(expected, abs=0.01)
+        for key in ("sharpeRatio", "maxDrawdown", "volatility", "totalReturn"):
+            assert key in perf["metrics"]
         assert 0.0 <= perf["metrics"]["winRate"] <= 1.0
+        assert perf["priceSource"] == "synthetic (synthetic)"
+
+    async def test_positions_revalued_at_feed_price(self, db_session):
+        await seed_positions(db_session)
+        market = MarketDataService(mode="synthetic")
+        svc = PortfolioService(db_session, market=market)
+        summary = await svc.get_portfolio()
+        quote = await market.get_quote("AAPL")
+        pos = next(p for p in await svc.get_positions() if p["ticker"] == "AAPL")
+        assert pos["currentPrice"] == quote["last"]
+        assert pos["unrealizedPnL"] == pytest.approx(
+            (quote["last"] - 150.0) * 100, abs=0.01
+        )
+        assert summary["dailyPnL"] is not None
+        assert summary["priceSource"] == "synthetic (synthetic)"
+        assert summary["pricesAsOf"]
+
+    async def test_without_feed_prices_are_stored_and_daily_change_unknown(
+        self, db_session
+    ):
+        await seed_positions(db_session)
+        summary = await PortfolioService(db_session).get_portfolio()
+        assert summary["priceSource"] == "stored"
+        assert summary["dailyPnL"] is None
+
+    async def test_new_user_portfolio_has_paper_cash_and_no_positions(self, db_session):
+        repo = PortfolioRepository(db_session)
+        account = await repo.get_or_create_for_user("user-a")
+        again = await repo.get_or_create_for_user("user-a")
+        assert again.id == account.id
+        summary = await PortfolioService(db_session).get_portfolio(account.id)
+        assert summary["cash"] == 100_000.0
+        assert summary["totalValue"] == 100_000.0
+        assert summary["allocation"] == []
+        assert summary["dailyPnL"] == 0.0
+
+    async def test_positions_of_other_portfolios_are_hidden(self, db_session):
+        await seed_positions(db_session)
+        other = await PortfolioRepository(db_session).get_or_create_for_user("user-b")
+        svc = PortfolioService(db_session)
+        assert await svc.get_positions(other.id) == []
+        assert await svc.get_position("pos-001", other.id) is None
+        assert await svc.close_position("pos-001", other.id) is None
+        assert await svc.get_position("pos-001") is not None
+
+    async def test_unknown_portfolio_raises(self, db_session):
+        with pytest.raises(LookupError):
+            await PortfolioService(db_session).get_portfolio("nope")
 
     async def test_empty_portfolio_returns_cash_only(self, db_session):
         svc = PortfolioService(db_session)

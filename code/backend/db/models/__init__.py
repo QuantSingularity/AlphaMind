@@ -5,8 +5,9 @@ ORM model registry - import every model module here so that Alembic's
 
 from db.models.backtest import BacktestRun  # noqa: F401
 from db.models.order import Order  # noqa: F401
+from db.models.portfolio import Portfolio  # noqa: F401
 from db.models.position import Position  # noqa: F401
 from db.models.strategy import Strategy  # noqa: F401
 from db.models.user import User  # noqa: F401
 
-__all__ = ["Position", "Order", "Strategy", "BacktestRun", "User"]
+__all__ = ["Position", "Order", "Strategy", "BacktestRun", "User", "Portfolio"]

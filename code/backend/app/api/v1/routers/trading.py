@@ -2,7 +2,9 @@
 
 from typing import Any, Dict, List, Optional
 
+from app.api.dependencies import current_portfolio
 from app.services import TradingService, get_trading_service
+from db.models.portfolio import Portfolio as PortfolioAccount
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, field_validator
 
@@ -67,18 +69,20 @@ class Order(BaseModel):
 async def get_orders(
     status: Optional[str] = Query(None, description="Filter by status"),
     svc: TradingService = Depends(get_trading_service),
+    account: PortfolioAccount = Depends(current_portfolio),
 ) -> List[Dict[str, Any]]:
     """Return all orders, optionally filtered by status."""
-    return await svc.get_orders(status=status)
+    return await svc.get_orders(portfolio_id=account.id, status=status)
 
 
 @router.get("/orders/{order_id}", response_model=Order)
 async def get_order(
     order_id: str,
     svc: TradingService = Depends(get_trading_service),
+    account: PortfolioAccount = Depends(current_portfolio),
 ) -> Dict[str, Any]:
     """Return a single order by ID."""
-    order = await svc.get_order(order_id)
+    order = await svc.get_order(order_id, account.id)
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
     return order
@@ -88,6 +92,7 @@ async def get_order(
 async def create_order(
     payload: OrderCreate,
     svc: TradingService = Depends(get_trading_service),
+    account: PortfolioAccount = Depends(current_portfolio),
 ) -> Dict[str, Any]:
     """Submit a new trading order."""
     return await svc.create_order(
@@ -96,6 +101,7 @@ async def create_order(
         quantity=payload.quantity,
         order_type=payload.orderType,
         price=payload.price,
+        portfolio_id=account.id,
     )
 
 
@@ -103,9 +109,10 @@ async def create_order(
 async def cancel_order(
     order_id: str,
     svc: TradingService = Depends(get_trading_service),
+    account: PortfolioAccount = Depends(current_portfolio),
 ) -> None:
     """Cancel a pending order."""
-    result = await svc.cancel_order(order_id)
+    result = await svc.cancel_order(order_id, account.id)
     if result is None:
         raise HTTPException(
             status_code=404,

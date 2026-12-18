@@ -334,10 +334,11 @@ def _override_app_get_db() -> None:
 #     check authentication itself use the ``real_auth`` fixture.
 # ---------------------------------------------------------------------------
 
+# The demo username, so API tests see the seeded demo portfolio (port-001).
 TEST_USER = {
     "id": "test-user",
-    "username": "tester@example.com",
-    "email": "tester@example.com",
+    "username": "demo@alphamind.io",
+    "email": "demo@alphamind.io",
     "name": "Test User",
 }
 

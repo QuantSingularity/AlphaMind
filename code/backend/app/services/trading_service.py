@@ -43,9 +43,11 @@ class TradingService:
         )
         return [self._order_to_dict(o) for o in orders]
 
-    async def get_order(self, order_id: str) -> Optional[Dict[str, Any]]:
+    async def get_order(
+        self, order_id: str, portfolio_id: str = _DEFAULT_PORTFOLIO_ID
+    ) -> Optional[Dict[str, Any]]:
         order = await self._repo.get(order_id)
-        if order is None:
+        if order is None or order.portfolio_id != portfolio_id:
             return None
         return self._order_to_dict(order)
 
@@ -99,14 +101,20 @@ class TradingService:
         )
         return self._order_to_dict(order)
 
-    async def cancel_order(self, order_id: str) -> Optional[Dict[str, Any]]:
+    async def cancel_order(
+        self, order_id: str, portfolio_id: str = _DEFAULT_PORTFOLIO_ID
+    ) -> Optional[Dict[str, Any]]:
         """
         Cancel a pending order.
 
         Returns None if the order does not exist or is not cancellable.
         """
         order = await self._repo.get(order_id)
-        if order is None or order.status != "pending":
+        if (
+            order is None
+            or order.status != "pending"
+            or order.portfolio_id != portfolio_id
+        ):
             return None
         updated = await self._repo.update(
             order_id,

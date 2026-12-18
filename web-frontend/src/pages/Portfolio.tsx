@@ -136,8 +136,14 @@ export const Portfolio: React.FC = () => {
           },
           {
             label: "Daily P&L",
-            value: formatCurrency(portfolio.dailyPnL),
-            color: getColorForValue(portfolio.dailyPnL),
+            value:
+              portfolio.dailyPnL == null
+                ? "N/A"
+                : formatCurrency(portfolio.dailyPnL),
+            color:
+              portfolio.dailyPnL == null
+                ? "text-ink"
+                : getColorForValue(portfolio.dailyPnL),
           },
           {
             label: "Total P&L",

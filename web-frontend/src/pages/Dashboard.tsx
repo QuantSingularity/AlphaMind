@@ -115,10 +115,20 @@ export const Dashboard: React.FC = () => {
         />
         <StatCard
           label="Daily P&L"
-          value={formatCurrency(portfolio.dailyPnL)}
-          trend={portfolio.dailyPnL >= 0 ? "up" : "down"}
+          value={
+            portfolio.dailyPnL == null
+              ? "N/A"
+              : formatCurrency(portfolio.dailyPnL)
+          }
+          trend={
+            portfolio.dailyPnL == null
+              ? undefined
+              : portfolio.dailyPnL >= 0
+                ? "up"
+                : "down"
+          }
           hint={
-            portfolio.totalValue
+            portfolio.dailyPnL != null && portfolio.totalValue
               ? formatPercentage(portfolio.dailyPnL / portfolio.totalValue)
               : undefined
           }

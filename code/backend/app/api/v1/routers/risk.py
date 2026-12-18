@@ -2,8 +2,10 @@
 
 from typing import Any, Dict, List, Optional
 
+from app.api.dependencies import current_portfolio
 from app.services import RiskService, get_risk_service
-from fastapi import APIRouter, Depends, Query
+from db.models.portfolio import Portfolio as PortfolioAccount
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
 router = APIRouter()
@@ -33,6 +35,13 @@ class StressScenario(BaseModel):
     portfolioImpact: float
 
 
+def _own(portfolio_id: Optional[str], account: PortfolioAccount) -> str:
+    """The caller's portfolio id; asking for someone else's is a 404."""
+    if portfolio_id and portfolio_id != account.id:
+        raise HTTPException(status_code=404, detail="Portfolio not found")
+    return account.id
+
+
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
@@ -42,33 +51,37 @@ class StressScenario(BaseModel):
 async def get_risk_metrics(
     portfolioId: Optional[str] = Query(None),
     svc: RiskService = Depends(get_risk_service),
+    account: PortfolioAccount = Depends(current_portfolio),
 ) -> Dict[str, Any]:
     """Return dynamically computed portfolio risk metrics."""
-    return await svc.get_risk_metrics(portfolio_id=portfolioId or "port-001")
+    return await svc.get_risk_metrics(portfolio_id=_own(portfolioId, account))
 
 
 @router.get("/stress-scenarios", response_model=List[StressScenario])
 async def get_stress_scenarios(
     portfolioId: Optional[str] = Query(None),
     svc: RiskService = Depends(get_risk_service),
+    account: PortfolioAccount = Depends(current_portfolio),
 ) -> List[Dict[str, Any]]:
     """Return stress test results applied to current NAV."""
-    return await svc.get_stress_scenarios(portfolio_id=portfolioId or "port-001")
+    return await svc.get_stress_scenarios(portfolio_id=_own(portfolioId, account))
 
 
 @router.get("/correlation-matrix")
 async def get_correlation_matrix(
     portfolioId: Optional[str] = Query(None),
     svc: RiskService = Depends(get_risk_service),
+    account: PortfolioAccount = Depends(current_portfolio),
 ) -> List[Dict[str, Any]]:
     """Return pairwise correlation matrix for all held assets."""
-    return await svc.get_correlation_matrix(portfolio_id=portfolioId or "port-001")
+    return await svc.get_correlation_matrix(portfolio_id=_own(portfolioId, account))
 
 
 @router.get("/radar")
 async def get_risk_radar(
     portfolioId: Optional[str] = Query(None),
     svc: RiskService = Depends(get_risk_service),
+    account: PortfolioAccount = Depends(current_portfolio),
 ) -> List[Dict[str, Any]]:
     """Return risk radar chart data computed from live positions."""
-    return await svc.get_risk_radar(portfolio_id=portfolioId or "port-001")
+    return await svc.get_risk_radar(portfolio_id=_own(portfolioId, account))
