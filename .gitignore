@@ -165,6 +165,10 @@ terraform.rc
 *.sock
 *.sqlite
 *.sqlite3
+# Local SQLite dev database created by the backend on first run
+code/backend/alphamind.db
+# Temporary database the backend test suite creates and deletes on each run
+code/backend/test_api.db
 /tmp/
 /temp/
 .sass-cache/

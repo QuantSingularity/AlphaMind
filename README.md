@@ -24,6 +24,7 @@ AlphaMind is a full-stack quantitative trading platform: a FastAPI backend servi
 - [Testing](#testing)
 - [CI/CD Pipeline](#cicd-pipeline)
 - [Documentation](#documentation)
+- [Development Log](#development-log)
 - [Contributing](#contributing)
 - [License](#license)
 
@@ -182,6 +183,17 @@ Unversioned aliases such as `/api/portfolio` exist for every group except tradin
 
 Run each command from the directory shown. All four suites run in CI, and the backend job also re-runs the contract, security, and market-data tests as a separate step. Some tests are skipped when an optional library (TensorFlow or Stable-Baselines3) is not installed. See [CI/CD Pipeline](#cicd-pipeline).
 
+### Test baseline
+
+Measured locally on 2026-12-18 (Python 3.12.3, Node 26.15) with the full `requirements.txt` installed, including PyTorch 2.16 (CPU), TensorFlow 2.16.2, Keras 3.15, Gymnasium and Stable-Baselines3.
+
+| Suite     | Total | Passed | Failed | Skipped | Notes                                                                                                                     |
+| :-------- | ----: | -----: | -----: | ------: | :------------------------------------------------------------------------------------------------------------------------ |
+| Backend   |   401 |    400 |      0 |       1 | Without the ML libraries, 11 tests fail or cannot be collected                                                            |
+| AI models |   154 |    154 |      0 |       0 |                                                                                                                           |
+| Web       |    23 |     19 |      4 |       0 | All 4 failures are in `src/pages/Dashboard.test.tsx`: `localStorage` is undefined in the test environment (not yet fixed) |
+| Mobile    |   130 |    130 |      0 |       0 | Run `npm ci` first                                                                                                        |
+
 ## CI/CD Pipeline
 
 GitHub Actions (`.github/workflows/cicd.yml`) runs on pushes and pull requests to `main` and `develop`, and on manual dispatch. Every job after the first depends on **Code Quality Checks**, so the other seven run in parallel once formatting passes.
@@ -217,6 +229,17 @@ Coverage reports are kept for 30 days and build artifacts for 7 days. The step-b
 | [docs/examples/api_usage.md](docs/examples/api_usage.md)                   | Example: calling the API from the shell and Python |
 | [docs/examples/ddpg_trading.md](docs/examples/ddpg_trading.md)             | Example: the DDPG agent and trading environment    |
 | [docs/examples/sentiment_analysis.md](docs/examples/sentiment_analysis.md) | Example: the alternative-data surface              |
+
+## Development Log
+
+Changes made on the `shassani` branch, one task at a time, newest first.
+
+### Task 0: Working test environment and baseline (2026-12-18)
+
+- Got all four test suites running locally and recorded the results in [Test baseline](#test-baseline).
+- Capped Keras below 3.16 in `code/backend/requirements.txt`. Keras 3.16 needs NumPy 2, but the project pins NumPy below 2 for TensorFlow 2.16, so saving a Keras model failed with `ValueError: NoneType copy mode not allowed`. This fixed the two failing model save/load tests. The Dockerfiles and CI install from the same file, so they pick up the cap too.
+- Stopped tracking `code/backend/test_api.db`, a temporary database the backend test suite creates and deletes on every run. It had been committed by mistake, so every test run showed it as deleted. It is now in `.gitignore`, along with the local dev database `code/backend/alphamind.db`.
+- With PyTorch installed, the RL agent backtest (`POST /api/v1/backtest/` for an `rl_agent` strategy) runs instead of returning HTTP 500.
 
 ## Contributing
 
