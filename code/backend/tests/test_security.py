@@ -48,19 +48,24 @@ def test_development_allows_default_secret(monkeypatch):
     assert auth_mod.get_auth_system() is not None
 
 
-def test_passwords_are_hashed_not_plaintext():
+async def test_passwords_are_hashed_not_plaintext(db_session):
     """A registered user's stored password must be a bcrypt hash, never plaintext."""
-    import infrastructure.auth.authentication as auth_mod
+    from db.models.user import User
+    from infrastructure.auth.authentication import AuthenticationSystem
+    from sqlalchemy import select
 
-    importlib.reload(auth_mod)
-    system = auth_mod.get_auth_system()
     plaintext = "PlaintextShouldNeverBeStored1!"
-    system.register_user("hash_probe", plaintext, name="Probe", email="probe@x.io")
-    stored = system.users_db["hash_probe"]["password"]
+    await AuthenticationSystem("k").register_user(
+        db_session, "hash_probe", plaintext, name="Probe", email="probe@x.io"
+    )
+    stored = (
+        (await db_session.execute(select(User).where(User.username == "hash_probe")))
+        .scalar_one()
+        .password_hash
+    )
     assert stored != plaintext
-    assert stored != plaintext.encode("utf-8")
     # bcrypt hashes start with the $2 marker.
-    assert stored.startswith(b"$2"), "stored credential is not a bcrypt hash"
+    assert stored.startswith("$2"), "stored credential is not a bcrypt hash"
 
 
 def test_wrong_password_is_rejected():

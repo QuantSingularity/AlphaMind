@@ -22,9 +22,10 @@ from app.api.v1.routers import (
     trading,
 )
 from db.session import AsyncSessionLocal, create_all_tables
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from app.api.dependencies import get_current_user
 from infrastructure.auth.authentication import router as auth_router
 
 logging.basicConfig(
@@ -275,33 +276,42 @@ app.add_middleware(
 # ---------------------------------------------------------------------------
 # Routers - versioned (canonical)
 # ---------------------------------------------------------------------------
+# Every data router requires a signed-in user; only /health and /api/auth are
+# open. See app/api/dependencies/get_current_user.
+_REQUIRE_USER = [Depends(get_current_user)]
+
+
+def include_protected(router, **kwargs) -> None:
+    app.include_router(router, dependencies=_REQUIRE_USER, **kwargs)
+
+
 app.include_router(health.router, tags=["health"])
 app.include_router(auth_router)
-app.include_router(trading.router, prefix="/api/v1/trading", tags=["trading"])
-app.include_router(portfolio.router, prefix="/api/v1/portfolio", tags=["portfolio"])
-app.include_router(
+include_protected(trading.router, prefix="/api/v1/trading", tags=["trading"])
+include_protected(portfolio.router, prefix="/api/v1/portfolio", tags=["portfolio"])
+include_protected(
     market_data.router, prefix="/api/v1/market-data", tags=["market-data"]
 )
-app.include_router(strategies.router, prefix="/api/v1/strategies", tags=["strategies"])
-app.include_router(risk.router, prefix="/api/v1/risk", tags=["risk"])
-app.include_router(backtest.router, prefix="/api/v1/backtest", tags=["backtest"])
-app.include_router(
+include_protected(strategies.router, prefix="/api/v1/strategies", tags=["strategies"])
+include_protected(risk.router, prefix="/api/v1/risk", tags=["risk"])
+include_protected(backtest.router, prefix="/api/v1/backtest", tags=["backtest"])
+include_protected(
     alternative_data.router,
     prefix="/api/v1/alternative-data",
     tags=["alternative-data"],
 )
-app.include_router(research.router, prefix="/api/v1/research", tags=["research"])
-app.include_router(research.router, prefix="/api/research", include_in_schema=False)
+include_protected(research.router, prefix="/api/v1/research", tags=["research"])
+include_protected(research.router, prefix="/api/research", include_in_schema=False)
 
 # Legacy unversioned aliases (hidden from OpenAPI docs)
-app.include_router(portfolio.router, prefix="/api/portfolio", include_in_schema=False)
-app.include_router(strategies.router, prefix="/api/strategies", include_in_schema=False)
-app.include_router(
+include_protected(portfolio.router, prefix="/api/portfolio", include_in_schema=False)
+include_protected(strategies.router, prefix="/api/strategies", include_in_schema=False)
+include_protected(
     market_data.router, prefix="/api/market-data", include_in_schema=False
 )
-app.include_router(risk.router, prefix="/api/risk", include_in_schema=False)
-app.include_router(backtest.router, prefix="/api/backtest", include_in_schema=False)
-app.include_router(
+include_protected(risk.router, prefix="/api/risk", include_in_schema=False)
+include_protected(backtest.router, prefix="/api/backtest", include_in_schema=False)
+include_protected(
     alternative_data.router, prefix="/api/alternative-data", include_in_schema=False
 )
 

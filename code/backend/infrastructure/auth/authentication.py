@@ -1,5 +1,6 @@
 import datetime
 import os
+import secrets
 import uuid
 from typing import Any, Dict, Optional
 
@@ -7,7 +8,11 @@ import bcrypt
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from db.models.user import User
+from db.repositories.user_repository import UserRepository
+from db.session import get_db
 from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -29,20 +34,66 @@ class LoginRequest(BaseModel):
     password: str
 
 
+DEMO_USERNAME = "demo@alphamind.io"
+
+
 class AuthenticationSystem:
     """
-    Authentication system for AlphaMind API.
-    Provides user registration, login, and JWT token management.
-    Compatible with FastAPI.
+    Password hashing and JWT handling for the AlphaMind API. Accounts are
+    stored in the ``users`` table (see db/models/user.py), so every method
+    that touches a user takes the request's database session.
     """
 
-    def __init__(self, secret_key: str, token_expiration: int = 24) -> None:
+    def __init__(self, secret_key: str, token_expiration: float = 24) -> None:
         self.secret_key = secret_key
         self.token_expiration = token_expiration
-        self.users_db: Dict[str, Any] = {}
 
-    def register_user(
+    # -- passwords and tokens (no database) ---------------------------------
+
+    @staticmethod
+    def hash_password(password: str) -> str:
+        return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode()
+
+    @staticmethod
+    def check_password(password: str, password_hash: str) -> bool:
+        return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode())
+
+    def generate_token(self, username: str) -> str:
+        now = datetime.datetime.now(datetime.timezone.utc)
+        payload = {
+            "exp": now + datetime.timedelta(hours=self.token_expiration),
+            "iat": now,
+            "sub": username,
+        }
+        return jwt.encode(payload, self.secret_key, algorithm="HS256")
+
+    def verify_token(self, token: str) -> str:
+        payload = jwt.decode(token, self.secret_key, algorithms=["HS256"])
+        return payload["sub"]
+
+    @staticmethod
+    def public_user(user: User) -> Dict[str, Any]:
+        """A user without sensitive fields."""
+        return {
+            "id": user.id,
+            "username": user.username,
+            "email": user.email,
+            "name": user.name,
+        }
+
+    def _session_response(self, message: str, user: User) -> Dict[str, Any]:
+        return {
+            "message": message,
+            "token": self.generate_token(user.username),
+            "username": user.username,
+            "user": self.public_user(user),
+        }
+
+    # -- accounts (database) -------------------------------------------------
+
+    async def register_user(
         self,
+        session: AsyncSession,
         username: str,
         password: str,
         name: Optional[str] = None,
@@ -53,99 +104,76 @@ class AuthenticationSystem:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Missing username or password",
             )
-        if username in self.users_db:
+        repo = UserRepository(session)
+        if await repo.get_by_username(username):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="User already exists",
             )
-        hashed_password = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt())
-        self.users_db[username] = {
-            "id": uuid.uuid4().hex,
-            "username": username,
-            "email": email or username,
-            "name": name or username,
-            "password": hashed_password,
-            "created_at": datetime.datetime.now(datetime.timezone.utc),
-        }
-        token = self.generate_token(username)
-        return {
-            "message": "User registered successfully",
-            "token": token,
-            "username": username,
-            "user": self._public_user(self.users_db[username]),
-        }
+        user = await repo.create(
+            id=uuid.uuid4().hex,
+            username=username,
+            email=email or username,
+            name=name or username,
+            password_hash=self.hash_password(password),
+        )
+        await session.commit()
+        return self._session_response("User registered successfully", user)
 
-    @staticmethod
-    def _public_user(record: Dict[str, Any]) -> Dict[str, Any]:
-        """Return a user record without sensitive fields."""
-        return {
-            "id": record.get("id"),
-            "username": record.get("username"),
-            "email": record.get("email"),
-            "name": record.get("name"),
-        }
-
-    def login_user(self, username: str, password: str) -> Dict[str, Any]:
+    async def login_user(
+        self, session: AsyncSession, username: str, password: str
+    ) -> Dict[str, Any]:
         if not username or not password:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Missing username or password",
             )
-        if username not in self.users_db:
+        user = await UserRepository(session).get_by_username(username)
+        if user is None or not self.check_password(password, user.password_hash):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid credentials",
             )
-        if not bcrypt.checkpw(
-            password.encode("utf-8"), self.users_db[username]["password"]
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid credentials",
+        return self._session_response("Login successful", user)
+
+    async def demo_session(self, session: AsyncSession) -> Dict[str, Any]:
+        """Sign in as the shared demo user, creating it on first use. The demo
+        account has a random password nobody knows, so it can only be entered
+        through this development-only path."""
+        repo = UserRepository(session)
+        user = await repo.get_by_username(DEMO_USERNAME)
+        if user is None:
+            user = await repo.create(
+                id=uuid.uuid4().hex,
+                username=DEMO_USERNAME,
+                email=DEMO_USERNAME,
+                name="Demo Trader",
+                password_hash=self.hash_password(secrets.token_urlsafe(32)),
             )
-        token = self.generate_token(username)
-        return {
-            "message": "Login successful",
-            "token": token,
-            "username": username,
-            "user": self._public_user(self.users_db[username]),
-        }
+            await session.commit()
+        return self._session_response("Demo session started", user)
 
-    def generate_token(self, username: str) -> str:
-        payload = {
-            "exp": datetime.datetime.now(datetime.timezone.utc)
-            + datetime.timedelta(hours=self.token_expiration),
-            "iat": datetime.datetime.now(datetime.timezone.utc),
-            "sub": username,
-        }
-        return jwt.encode(payload, self.secret_key, algorithm="HS256")
-
-    def verify_token(self, token: str) -> str:
-        payload = jwt.decode(token, self.secret_key, algorithms=["HS256"])
-        return payload["sub"]
-
-    def get_current_user(
-        self, credentials: HTTPAuthorizationCredentials = Depends(security)
-    ) -> Dict[str, Any]:
-        token = credentials.credentials
+    async def get_current_user(
+        self, session: AsyncSession, credentials: HTTPAuthorizationCredentials
+    ) -> User:
+        invalid = HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token is invalid or expired",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
         try:
-            username = self.verify_token(token)
-        except jwt.ExpiredSignatureError:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Token is invalid or expired",
-            )
-        except jwt.InvalidTokenError:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Token is invalid or expired",
-            )
-        if username not in self.users_db:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Token is invalid or expired",
-            )
-        return self.users_db[username]
+            username = self.verify_token(credentials.credentials)
+        except jwt.InvalidTokenError:  # includes ExpiredSignatureError
+            raise invalid
+        user = await UserRepository(session).get_by_username(username)
+        if user is None:
+            raise invalid
+        return user
+
+
+def is_production() -> bool:
+    environment = os.getenv("ENVIRONMENT", os.getenv("APP_ENV", "development"))
+    return environment.lower() in {"production", "prod", "staging"}
 
 
 _auth_system: Optional[AuthenticationSystem] = None
@@ -156,16 +184,13 @@ def get_auth_system() -> AuthenticationSystem:
     if _auth_system is None:
         default_secret = "change-this-secret-key-in-production"
         secret_key = os.getenv("SECRET_KEY", default_secret)
-        environment = os.getenv("ENVIRONMENT", os.getenv("APP_ENV", "development"))
         # Fail closed: never run a real deployment on the placeholder secret.
-        if environment.lower() in {"production", "prod", "staging"} and (
-            secret_key == default_secret or len(secret_key) < 32
-        ):
+        if is_production() and (secret_key == default_secret or len(secret_key) < 32):
             raise RuntimeError(
                 "SECRET_KEY must be set to a strong (>=32 char) value outside "
                 "development. Refusing to start the auth system with an insecure key."
             )
-        token_expiration = int(os.getenv("JWT_EXPIRATION_HOURS", "24"))
+        token_expiration = float(os.getenv("JWT_EXPIRATION_HOURS", "24"))
         _auth_system = AuthenticationSystem(
             secret_key=secret_key,
             token_expiration=token_expiration,
@@ -174,8 +199,9 @@ def get_auth_system() -> AuthenticationSystem:
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
-async def register(request: RegisterRequest) -> Dict[str, Any]:
-    auth = get_auth_system()
+async def register(
+    request: RegisterRequest, session: AsyncSession = Depends(get_db)
+) -> Dict[str, Any]:
     # Use email as the identifier when provided (mobile client), else username.
     identifier = request.email or request.username
     if not identifier:
@@ -183,40 +209,51 @@ async def register(request: RegisterRequest) -> Dict[str, Any]:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Either email or username is required",
         )
-    return auth.register_user(
-        identifier, request.password, name=request.name, email=request.email
+    return await get_auth_system().register_user(
+        session, identifier, request.password, name=request.name, email=request.email
     )
 
 
 @router.post("/login")
-async def login(request: LoginRequest) -> Dict[str, Any]:
-    auth = get_auth_system()
+async def login(
+    request: LoginRequest, session: AsyncSession = Depends(get_db)
+) -> Dict[str, Any]:
     identifier = request.email or request.username
     if not identifier:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Either email or username is required",
         )
-    return auth.login_user(identifier, request.password)
+    return await get_auth_system().login_user(session, identifier, request.password)
+
+
+@router.post("/demo")
+async def demo(session: AsyncSession = Depends(get_db)) -> Dict[str, Any]:
+    """Development only: a session for the shared demo user, so the dashboard
+    can be explored without registering. Disabled in production and staging."""
+    if is_production():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+    return await get_auth_system().demo_session(session)
 
 
 @router.get("/profile")
 async def profile(
     credentials: HTTPAuthorizationCredentials = Depends(security),
+    session: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
     auth = get_auth_system()
-    user = auth.get_current_user(credentials)
-    return auth._public_user(user)
+    user = await auth.get_current_user(session, credentials)
+    return auth.public_user(user)
 
 
 @router.post("/refresh")
 async def refresh(
     credentials: HTTPAuthorizationCredentials = Depends(security),
+    session: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
     auth = get_auth_system()
-    user = auth.get_current_user(credentials)
-    token = auth.generate_token(user["username"])
-    return {"token": token, "user": auth._public_user(user)}
+    user = await auth.get_current_user(session, credentials)
+    return {"token": auth.generate_token(user.username), "user": auth.public_user(user)}
 
 
 @router.post("/logout")

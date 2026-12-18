@@ -4,21 +4,26 @@ FastAPI dependency injection utilities for AlphaMind.
 
 from typing import Any, Dict
 
+from db.session import get_db
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from infrastructure.auth.authentication import get_auth_system
+from sqlalchemy.ext.asyncio import AsyncSession
 
 security = HTTPBearer(auto_error=False)
 
 
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(security),
+    session: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
     """
-    FastAPI dependency: validate Bearer token and return the authenticated user.
+    FastAPI dependency: validate the Bearer token and return the signed-in
+    user (without sensitive fields).
 
     Raises:
-        HTTPException 401: if token is missing, invalid, or expired.
+        HTTPException 401: if the token is missing, invalid or expired, or its
+        user no longer exists.
     """
     if credentials is None:
         raise HTTPException(
@@ -27,19 +32,20 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
     auth = get_auth_system()
-    return auth.get_current_user(credentials)
+    user = await auth.get_current_user(session, credentials)
+    return auth.public_user(user)
 
 
 async def optional_user(
     credentials: HTTPAuthorizationCredentials = Depends(security),
+    session: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
     """
-    FastAPI dependency: return authenticated user, or None if no token provided.
+    FastAPI dependency: the signed-in user, or {} if no valid token was sent.
     """
     if credentials is None:
         return {}
     try:
-        auth = get_auth_system()
-        return auth.get_current_user(credentials)
+        return await get_current_user(credentials, session)
     except HTTPException:
         return {}

@@ -10,7 +10,7 @@ All endpoints exist under a versioned prefix (`/api/v1/...`). Non-versioned alia
 
 - Requests and responses are JSON.
 - Money and ratios are numbers, not strings. Percentages in `allocation` are 0–100; fractions like `maxDrawdown` and `volatility` are 0–1 unless noted.
-- The data endpoints (portfolio, strategies, risk, backtest, market data, trading, research, alternative data) are currently open. Authentication applies to `/api/auth`.
+- Every data endpoint (portfolio, strategies, risk, backtest, market data, trading, research, alternative data) requires `Authorization: Bearer <token>` and returns 401 without a valid one. Get a token from `POST /api/auth/login` or `POST /api/auth/register`; in development `POST /api/auth/demo` returns one for a shared demo user (404 in production and staging). Only `/health` and `/api/auth/*` are open.
 
 ## Health
 
@@ -51,6 +51,7 @@ POST /api/auth/login
 ```text
 POST /api/auth/refresh   → { "token": "<jwt>" }
 GET  /api/auth/profile   → { "id", "email", "name" }
+POST /api/auth/demo      → { "token", "user" }   (development only)
 ```
 
 ## Portfolio - `/api/v1/portfolio`

@@ -1,120 +1,223 @@
 """
-Tests for AlphaMind Authentication System (FastAPI).
+Tests for authentication: accounts stored in the database, JWTs, and the
+token requirement on every data endpoint (Task 3).
 """
 
-import os
-import sys
+from __future__ import annotations
+
 import time
-import unittest
+import uuid
 
 import jwt
-
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
-
+import pytest
 from app.main import app
+from db.models.user import User
+from fastapi import HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.testclient import TestClient
 from infrastructure.auth.authentication import AuthenticationSystem
+from sqlalchemy import select
 
 client = TestClient(app)
+SECRET_KEY = "test-secret-key-pytest"
 
 
-class TestAuthenticationSystem(unittest.TestCase):
-    """Comprehensive test suite for the AuthenticationSystem class."""
-
-    def setUp(self):
-        self.secret_key = "test-secret-key"
-        self.token_expiration = 24
-        self.auth = AuthenticationSystem(
-            secret_key=self.secret_key,
-            token_expiration=self.token_expiration,
-        )
-        self.test_username = "testuser"
-        self.test_password = "Password123!"
-
-    def test_initialization(self):
-        self.assertEqual(self.auth.secret_key, self.secret_key)
-        self.assertEqual(self.auth.token_expiration, self.token_expiration)
-        self.assertEqual(self.auth.users_db, {})
-
-    def test_register_endpoint(self):
-        response = client.post(
-            "/api/auth/register",
-            json={"username": "newuser_reg", "password": "pass123"},
-        )
-        self.assertEqual(response.status_code, 201)
-        self.assertIn("message", response.json())
-
-    def test_register_duplicate(self):
-        client.post(
-            "/api/auth/register",
-            json={"username": "dup_user", "password": "pass"},
-        )
-        response = client.post(
-            "/api/auth/register",
-            json={"username": "dup_user", "password": "pass"},
-        )
-        self.assertEqual(response.status_code, 409)
-
-    def test_login_endpoint(self):
-        client.post(
-            "/api/auth/register",
-            json={"username": "login_user", "password": "mypassword"},
-        )
-        response = client.post(
-            "/api/auth/login",
-            json={"username": "login_user", "password": "mypassword"},
-        )
-        self.assertEqual(response.status_code, 200)
-        data = response.json()
-        self.assertIn("token", data)
-        self.assertEqual(data["username"], "login_user")
-
-    def test_login_wrong_password(self):
-        client.post(
-            "/api/auth/register",
-            json={"username": "wp_user", "password": "correct"},
-        )
-        response = client.post(
-            "/api/auth/login",
-            json={"username": "wp_user", "password": "wrong"},
-        )
-        self.assertEqual(response.status_code, 401)
-
-    def test_login_nonexistent_user(self):
-        response = client.post(
-            "/api/auth/login",
-            json={"username": "nobody", "password": "pass"},
-        )
-        self.assertEqual(response.status_code, 401)
-
-    def test_token_generation_verification(self):
-        token = self.auth.generate_token(self.test_username)
-        self.assertIsInstance(token, str)
-        username = self.auth.verify_token(token)
-        self.assertEqual(username, self.test_username)
-
-    def test_password_hashing(self):
-        import bcrypt
-
-        self.auth.register_user(self.test_username, self.test_password)
-        stored_password = self.auth.users_db[self.test_username]["password"]
-        self.assertNotEqual(stored_password, self.test_password.encode("utf-8"))
-        self.assertTrue(
-            bcrypt.checkpw(self.test_password.encode("utf-8"), stored_password)
-        )
-
-    def test_token_expiration(self):
-        short_auth = AuthenticationSystem(
-            secret_key=self.secret_key,
-            token_expiration=1 / 3600,
-        )
-        token = short_auth.generate_token(self.test_username)
-        username = short_auth.verify_token(token)
-        self.assertEqual(username, self.test_username)
-        time.sleep(1.1)
-        with self.assertRaises(jwt.ExpiredSignatureError):
-            short_auth.verify_token(token)
+@pytest.fixture
+def auth() -> AuthenticationSystem:
+    return AuthenticationSystem(secret_key=SECRET_KEY, token_expiration=24)
 
 
-if __name__ == "__main__":
-    unittest.main()
+def bearer(token: str) -> HTTPAuthorizationCredentials:
+    return HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
+
+
+def unique(prefix: str) -> str:
+    return f"{prefix}-{uuid.uuid4().hex[:8]}@example.com"
+
+
+# -- AuthenticationSystem against a database session ------------------------
+
+
+async def test_register_stores_user_with_hashed_password(auth, db_session):
+    result = await auth.register_user(db_session, "user1", "password1", name="U One")
+    assert result["username"] == "user1"
+    assert result["token"]
+    row = (
+        await db_session.execute(select(User).where(User.username == "user1"))
+    ).scalar_one()
+    assert row.name == "U One"
+    assert row.password_hash != "password1"
+    assert row.password_hash.startswith("$2")
+    assert "password" not in str(result["user"]).lower()
+
+
+async def test_register_duplicate_is_rejected(auth, db_session):
+    await auth.register_user(db_session, "dupe", "pw")
+    with pytest.raises(HTTPException) as exc:
+        await auth.register_user(db_session, "dupe", "pw2")
+    assert exc.value.status_code == 409
+
+
+async def test_register_requires_username_and_password(auth, db_session):
+    with pytest.raises(HTTPException) as exc:
+        await auth.register_user(db_session, "", "pw")
+    assert exc.value.status_code == 400
+
+
+async def test_login_success_and_failures(auth, db_session):
+    await auth.register_user(db_session, "loginuser", "secret")
+    ok = await auth.login_user(db_session, "loginuser", "secret")
+    assert auth.verify_token(ok["token"]) == "loginuser"
+    for username, password in (("loginuser", "wrong"), ("nobody", "secret")):
+        with pytest.raises(HTTPException) as exc:
+            await auth.login_user(db_session, username, password)
+        assert exc.value.status_code == 401
+
+
+async def test_current_user_from_token(auth, db_session):
+    reg = await auth.register_user(db_session, "me", "pw")
+    user = await auth.get_current_user(db_session, bearer(reg["token"]))
+    assert user.username == "me"
+
+
+async def test_token_for_deleted_or_unknown_user_is_rejected(auth, db_session):
+    token = auth.generate_token("ghost")
+    with pytest.raises(HTTPException) as exc:
+        await auth.get_current_user(db_session, bearer(token))
+    assert exc.value.status_code == 401
+
+
+async def test_token_signed_with_other_key_is_rejected(auth, db_session):
+    await auth.register_user(db_session, "victim", "pw")
+    forged = AuthenticationSystem("another-secret").generate_token("victim")
+    with pytest.raises(HTTPException) as exc:
+        await auth.get_current_user(db_session, bearer(forged))
+    assert exc.value.status_code == 401
+
+
+def test_token_expiration():
+    short = AuthenticationSystem(secret_key=SECRET_KEY, token_expiration=1 / 3600)
+    token = short.generate_token("expuser")
+    time.sleep(1.1)
+    with pytest.raises(jwt.ExpiredSignatureError):
+        short.verify_token(token)
+
+
+async def test_demo_session_reuses_one_demo_user(auth, db_session):
+    first = await auth.demo_session(db_session)
+    second = await auth.demo_session(db_session)
+    assert first["user"]["id"] == second["user"]["id"]
+    assert first["username"] == "demo@alphamind.io"
+
+
+async def test_accounts_survive_a_new_auth_instance(db_session):
+    """Users live in the database, not in the AuthenticationSystem object, so a
+    restart (a new instance) still knows them."""
+    await AuthenticationSystem(SECRET_KEY).register_user(db_session, "keeper", "pw")
+    result = await AuthenticationSystem(SECRET_KEY).login_user(
+        db_session, "keeper", "pw"
+    )
+    assert result["username"] == "keeper"
+
+
+# -- HTTP endpoints -----------------------------------------------------------
+
+
+def test_register_login_profile_refresh_flow(real_auth):
+    email = unique("flow")
+    reg = client.post(
+        "/api/auth/register", json={"email": email, "name": "Flow", "password": "pw1"}
+    )
+    assert reg.status_code == 201, reg.text
+    login = client.post("/api/auth/login", json={"email": email, "password": "pw1"})
+    assert login.status_code == 200, login.text
+    headers = {"Authorization": f"Bearer {login.json()['token']}"}
+    profile = client.get("/api/auth/profile", headers=headers)
+    assert profile.status_code == 200
+    assert profile.json()["email"] == email
+    refreshed = client.post("/api/auth/refresh", headers=headers)
+    assert refreshed.status_code == 200 and refreshed.json()["token"]
+
+
+def test_login_with_username_field(real_auth):
+    name = unique("plain")
+    client.post("/api/auth/register", json={"username": name, "password": "pw"})
+    resp = client.post("/api/auth/login", json={"username": name, "password": "pw"})
+    assert resp.status_code == 200
+
+
+def test_register_requires_an_identifier():
+    resp = client.post("/api/auth/register", json={"password": "pw"})
+    assert resp.status_code == 400
+
+
+PROTECTED = [
+    ("GET", "/api/v1/portfolio/"),
+    ("GET", "/api/v1/portfolio/positions"),
+    ("POST", "/api/v1/portfolio/positions/pos-001/close"),
+    ("GET", "/api/v1/strategies/"),
+    ("DELETE", "/api/v1/strategies/strat-001"),
+    ("POST", "/api/v1/backtest/"),
+    ("GET", "/api/v1/risk/metrics"),
+    ("GET", "/api/v1/market-data/quotes"),
+    ("GET", "/api/v1/trading/orders"),
+    ("POST", "/api/v1/trading/orders"),
+    ("GET", "/api/v1/research/papers"),
+    ("GET", "/api/v1/alternative-data/sources"),
+    ("GET", "/api/portfolio/"),
+    ("GET", "/api/strategies/"),
+]
+
+
+@pytest.mark.parametrize("method,path", PROTECTED)
+def test_data_endpoints_require_a_token(real_auth, method, path):
+    resp = client.request(method, path)
+    assert resp.status_code == 401, f"{method} {path} -> {resp.status_code}"
+    bad = client.request(method, path, headers={"Authorization": "Bearer not-a-jwt"})
+    assert bad.status_code == 401
+
+
+def test_every_schema_endpoint_outside_auth_and_health_is_protected(real_auth):
+    """No data endpoint may be added without the token requirement."""
+    schema = app.openapi()
+    open_paths = {"/health", "/"}
+    unprotected = []
+    for path, ops in schema["paths"].items():
+        if path in open_paths or path.startswith("/api/auth/"):
+            continue
+        for method in ops:
+            filled = path.replace("{", "").replace("}", "")
+            resp = client.request(method.upper(), filled)
+            if resp.status_code != 401:
+                unprotected.append(f"{method.upper()} {path} -> {resp.status_code}")
+    assert not unprotected, unprotected
+
+
+def test_valid_token_reaches_data(real_auth):
+    email = unique("data")
+    token = client.post(
+        "/api/auth/register", json={"email": email, "password": "pw"}
+    ).json()["token"]
+    resp = client.get(
+        "/api/v1/strategies/", headers={"Authorization": f"Bearer {token}"}
+    )
+    assert resp.status_code == 200
+
+
+def test_demo_endpoint_gives_a_working_token(real_auth):
+    resp = client.post("/api/auth/demo")
+    assert resp.status_code == 200
+    token = resp.json()["token"]
+    data = client.get(
+        "/api/v1/portfolio/", headers={"Authorization": f"Bearer {token}"}
+    )
+    assert data.status_code == 200
+
+
+def test_demo_endpoint_is_disabled_in_production(real_auth, monkeypatch):
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    assert client.post("/api/auth/demo").status_code == 404
+
+
+def test_health_stays_public(real_auth):
+    assert client.get("/health").status_code == 200

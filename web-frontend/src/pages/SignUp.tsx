@@ -42,8 +42,8 @@ export const SignUp: React.FC = () => {
     }
   };
 
-  const handleDemo = () => {
-    loginDemo();
+  const handleDemo = async () => {
+    await loginDemo();
     navigate("/dashboard", { replace: true });
   };
 

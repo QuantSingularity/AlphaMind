@@ -25,6 +25,9 @@ import type {
 // the proxy (set VITE_API_BASE_URL to an absolute URL only to bypass it).
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "";
 
+/** Fired on window when the API rejects the stored token. */
+export const SESSION_EXPIRED_EVENT = "am:session-expired";
+
 class ApiService {
   private api: AxiosInstance;
 
@@ -53,6 +56,14 @@ class ApiService {
     this.api.interceptors.response.use(
       (response) => response,
       (error: AxiosError<ApiError>) => {
+        // A stored token the server no longer accepts (expired, or its user
+        // is gone): end the session so the app returns to sign in.
+        const url = error.config?.url ?? "";
+        if (error.response?.status === 401 && !url.includes("/api/auth/")) {
+          localStorage.removeItem("authToken");
+          localStorage.removeItem("am-user");
+          window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+        }
         const apiError: ApiError = {
           message:
             error.response?.data?.message ||
@@ -86,6 +97,12 @@ class ApiService {
       "/api/auth/register",
       payload,
     );
+    return response.data;
+  }
+
+  /** Development only: a real session for the shared demo user. */
+  async demoLogin(): Promise<AuthResponse> {
+    const response = await this.api.post<AuthResponse>("/api/auth/demo");
     return response.data;
   }
 

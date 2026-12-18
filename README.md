@@ -46,8 +46,8 @@ AlphaMind is a full-stack quantitative trading platform: a FastAPI backend servi
 
 AlphaMind is a working prototype, not a production trading system. Trading is simulated and no broker is connected.
 
-- **Works end to end:** the API, the web dashboard and the mobile app. Quotes and price history come from Yahoo Finance (free, delayed), with every response naming its source. Rule-based backtests run through a real order and portfolio simulator.
-- **Not yet real:** the data endpoints have no authorisation, users are kept in memory, and everyone shares one seeded demo portfolio. Filled orders do not change positions or cash. Portfolio, risk and strategy-card figures are seeded or computed from hard-coded inputs. API backtests run on synthetic prices, and `ml_alpha` backtests are invalid until a forecaster bug is fixed.
+- **Works end to end:** sign-in with accounts stored in the database (every data endpoint needs a token), the API, the web dashboard and the mobile app. Quotes and price history come from Yahoo Finance (free, delayed), with every response naming its source. Rule-based backtests run through a real order and portfolio simulator.
+- **Not yet real:** every signed-in user shares one seeded demo portfolio. Filled orders do not change positions or cash. Portfolio, risk and strategy-card figures are seeded or computed from hard-coded inputs. API backtests run on synthetic prices, and `ml_alpha` backtests are invalid until a forecaster bug is fixed.
 - **Measured on real data:** the [strategy comparison](#strategy-comparison) and [charts](#charts) below come from Yahoo Finance history and the app's own backtest code, and can be regenerated with one command.
 
 The [feature maturity matrix](#feature-maturity-matrix) gives the detail and the [roadmap](#roadmap) the order of fixes.
@@ -85,23 +85,23 @@ AlphaMind is organized in tiers rather than a sprawl of microservices. The front
 
 Status: **Working** (does what it says), **Partial** (works with gaps), **Demo data** (runs, but its numbers are seeded or hard-coded), **Broken** (results are wrong).
 
-| Feature                             | Current implementation                                                                                                                       | Evidence / source file                                                                                         | Status    | Remaining work                                                                                                              |
-| :---------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------- | :-------- | :-------------------------------------------------------------------------------------------------------------------------- |
-| Market data                         | Delayed Yahoo Finance quotes and history, optional Polygon previous-day quotes, labelled synthetic fallback, caching and provider cool-downs | `code/backend/app/services/market_data_service.py`, `code/backend/tests/test_market_data_service.py`           | Working   | Portfolio, risk and API backtests do not use it yet                                                                         |
-| Authentication                      | bcrypt and JWT register and login; only `/api/auth/profile` and `/api/auth/refresh` check the token                                          | `code/backend/infrastructure/auth/authentication.py`, `code/backend/app/api/dependencies/__init__.py`          | Partial   | Require a token on the data endpoints (Task 3)                                                                              |
-| User accounts                       | Kept in an in-memory dict, lost on restart                                                                                                   | `users_db` in `code/backend/infrastructure/auth/authentication.py`                                             | Partial   | User table and migration (Task 3)                                                                                           |
-| Portfolio                           | One shared portfolio `port-001` with seeded positions; cash is the constant 25,430.50; daily P&L is 4% of unrealised P&L                     | `code/backend/app/services/portfolio_service.py`, `_seed_demo_data()` in `code/backend/app/main.py`            | Demo data | One portfolio per user, stored cash, real prices (Task 4)                                                                   |
-| Trading                             | Orders are stored; MARKET orders fill at once; LIMIT and STOP orders stay pending; positions and cash never change; simulation only          | `code/backend/app/services/trading_service.py`                                                                 | Partial   | Fills update positions and cash, LIMIT and STOP fill (Task 5)                                                               |
-| Backtests: momentum, mean reversion | Real rules through the `BacktestEngine` order simulator; the API feeds them synthetic prices, the README charts real SPY prices              | `code/backend/app/services/backtest_runner.py`, `code/backend/market_data/backtesting.py`                      | Working   | Real prices in the API; `totalTrades` and `winRate` count days, not trades; the engine drops the start-date filter (Task 7) |
-| Backtest: `rl_agent`                | Trains a DDPG or PPO agent in its own simulated environment and ignores the requested dates                                                  | `code/backend/app/services/backtest_runner.py`, `code/ai_models/agents`, `code/ai_models/environments`         | Partial   | The simulated assets carry no learnable signal; train on real data                                                          |
-| Backtest: `ml_alpha`                | Trains a Transformer forecaster on synthetic returns; its predictions are misaligned with the trading dates                                  | `code/ai_models/forecasting/advanced.py`, `code/backend/app/services/backtest_runner.py`                       | Broken    | Fix the predict output shape (Task 6)                                                                                       |
-| Strategy cards                      | Sharpe, return and drawdown are hard-coded in the seed, not measured                                                                         | `_seed_demo_data()` in `code/backend/app/main.py`                                                              | Demo data | Show measured backtest results (Task 8)                                                                                     |
-| Risk metrics                        | Parametric VaR from hard-coded betas, volatilities and correlations; CVaR and Sortino formulas are wrong                                     | `code/backend/app/services/risk_service.py`                                                                    | Demo data | Correct, consistent formulas from real returns (Task 7)                                                                     |
-| Research papers, alternative data   | Static lists                                                                                                                                 | `code/backend/app/api/v1/routers/research.py`, `code/backend/app/api/v1/routers/alternative_data.py`           | Demo data | Real sources, or label them as examples                                                                                     |
-| Web dashboard                       | 15 pages on a typed API client; shows the market-data source                                                                                 | `web-frontend/src`                                                                                             | Working   | 4 failing Dashboard tests and unsupported marketing claims (Task 8)                                                         |
-| Mobile app                          | Expo app covering the same areas except strategies                                                                                           | `mobile-frontend`                                                                                              | Working   | Strategies screen                                                                                                           |
-| Research library                    | Risk, execution and analytics modules, mostly not called by the API; several market-data connectors are stubs                                | `code/backend/risk`, `code/backend/execution`, `code/backend/analytics`, `code/backend/market_data/connectors` | Partial   | Wire in what is used, remove or label the rest                                                                              |
-| README charts and strategy table    | Built from stored Yahoo Finance data with the app's backtest code; reproducible and checked by tests                                         | `scripts/generate_readme_charts.py`, `code/backend/tests/test_readme_charts.py`                                | Working   | Add `rl_agent` and `ml_alpha` once they can run on real prices                                                              |
+| Feature                             | Current implementation                                                                                                                       | Evidence / source file                                                                                                                   | Status    | Remaining work                                                                                                              |
+| :---------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- | :-------- | :-------------------------------------------------------------------------------------------------------------------------- |
+| Market data                         | Delayed Yahoo Finance quotes and history, optional Polygon previous-day quotes, labelled synthetic fallback, caching and provider cool-downs | `code/backend/app/services/market_data_service.py`, `code/backend/tests/test_market_data_service.py`                                     | Working   | Portfolio, risk and API backtests do not use it yet                                                                         |
+| Authentication                      | bcrypt and JWT; every data endpoint requires a Bearer token, only `/health` and `/api/auth` are open; a development-only demo session        | `code/backend/infrastructure/auth/authentication.py`, `code/backend/app/api/dependencies/__init__.py`, `code/backend/tests/test_auth.py` | Working   | Token revocation on logout; rate limiting on login                                                                          |
+| User accounts                       | Stored in the `users` table (Alembic migration 003), passwords hashed with bcrypt                                                            | `code/backend/db/models/user.py`, `code/backend/db/repositories/user_repository.py`                                                      | Working   | Roles and password reset                                                                                                    |
+| Portfolio                           | One shared portfolio `port-001` with seeded positions; cash is the constant 25,430.50; daily P&L is 4% of unrealised P&L                     | `code/backend/app/services/portfolio_service.py`, `_seed_demo_data()` in `code/backend/app/main.py`                                      | Demo data | One portfolio per user, stored cash, real prices (Task 4)                                                                   |
+| Trading                             | Orders are stored; MARKET orders fill at once; LIMIT and STOP orders stay pending; positions and cash never change; simulation only          | `code/backend/app/services/trading_service.py`                                                                                           | Partial   | Fills update positions and cash, LIMIT and STOP fill (Task 5)                                                               |
+| Backtests: momentum, mean reversion | Real rules through the `BacktestEngine` order simulator; the API feeds them synthetic prices, the README charts real SPY prices              | `code/backend/app/services/backtest_runner.py`, `code/backend/market_data/backtesting.py`                                                | Working   | Real prices in the API; `totalTrades` and `winRate` count days, not trades; the engine drops the start-date filter (Task 7) |
+| Backtest: `rl_agent`                | Trains a DDPG or PPO agent in its own simulated environment and ignores the requested dates                                                  | `code/backend/app/services/backtest_runner.py`, `code/ai_models/agents`, `code/ai_models/environments`                                   | Partial   | The simulated assets carry no learnable signal; train on real data                                                          |
+| Backtest: `ml_alpha`                | Trains a Transformer forecaster on synthetic returns; its predictions are misaligned with the trading dates                                  | `code/ai_models/forecasting/advanced.py`, `code/backend/app/services/backtest_runner.py`                                                 | Broken    | Fix the predict output shape (Task 6)                                                                                       |
+| Strategy cards                      | Sharpe, return and drawdown are hard-coded in the seed, not measured                                                                         | `_seed_demo_data()` in `code/backend/app/main.py`                                                                                        | Demo data | Show measured backtest results (Task 8)                                                                                     |
+| Risk metrics                        | Parametric VaR from hard-coded betas, volatilities and correlations; CVaR and Sortino formulas are wrong                                     | `code/backend/app/services/risk_service.py`                                                                                              | Demo data | Correct, consistent formulas from real returns (Task 7)                                                                     |
+| Research papers, alternative data   | Static lists                                                                                                                                 | `code/backend/app/api/v1/routers/research.py`, `code/backend/app/api/v1/routers/alternative_data.py`                                     | Demo data | Real sources, or label them as examples                                                                                     |
+| Web dashboard                       | 15 pages on a typed API client; shows the market-data source                                                                                 | `web-frontend/src`                                                                                                                       | Working   | 4 failing Dashboard tests and unsupported marketing claims (Task 8)                                                         |
+| Mobile app                          | Expo app covering the same areas except strategies                                                                                           | `mobile-frontend`                                                                                                                        | Working   | Strategies screen                                                                                                           |
+| Research library                    | Risk, execution and analytics modules, mostly not called by the API; several market-data connectors are stubs                                | `code/backend/risk`, `code/backend/execution`, `code/backend/analytics`, `code/backend/market_data/connectors`                           | Partial   | Wire in what is used, remove or label the rest                                                                              |
+| README charts and strategy table    | Built from stored Yahoo Finance data with the app's backtest code; reproducible and checked by tests                                         | `scripts/generate_readme_charts.py`, `code/backend/tests/test_readme_charts.py`                                                          | Working   | Add `rl_agent` and `ml_alpha` once they can run on real prices                                                              |
 
 ### Application tier
 
@@ -363,59 +363,60 @@ Unversioned aliases such as `/api/portfolio` exist for every group except tradin
 
 ### Endpoint reference
 
-Taken from the app's OpenAPI schema. **Only two endpoints check a token today**; every data endpoint, including those that place orders or delete strategies, is open until Task 3.
+Taken from the app's OpenAPI schema. Every data endpoint needs `Authorization: Bearer <token>` from `/api/auth/login`, `/api/auth/register` or, in development, `/api/auth/demo`; without one it returns 401. A test fails if a new endpoint is added without this check.
 
 <details>
-<summary>All 48 operations in the schema (the two market-data aliases share a row)</summary>
+<summary>All 49 operations in the schema (the two market-data aliases share a row)</summary>
 
-| Method | Endpoint                                          | Description                                  | Authentication |
-| :----- | :------------------------------------------------ | :------------------------------------------- | :------------- |
-| GET    | `/health`                                         | Liveness check                               | None           |
-| GET    | `/`                                               | Service name and version                     | None           |
-| POST   | `/api/auth/register`                              | Create an account                            | None           |
-| POST   | `/api/auth/login`                                 | Log in, returns a JWT                        | None           |
-| GET    | `/api/auth/profile`                               | Current user's profile                       | Bearer token   |
-| POST   | `/api/auth/refresh`                               | Issue a new token                            | Bearer token   |
-| POST   | `/api/auth/logout`                                | Log out (no server-side effect)              | None           |
-| GET    | `/api/v1/portfolio/`                              | Portfolio summary                            | None           |
-| GET    | `/api/v1/portfolio/{portfolio_id}`                | Portfolio summary by id                      | None           |
-| GET    | `/api/v1/portfolio/holdings`                      | Holdings                                     | None           |
-| GET    | `/api/v1/portfolio/performance`                   | Performance and equity curve                 | None           |
-| GET    | `/api/v1/portfolio/positions`                     | Open positions                               | None           |
-| GET    | `/api/v1/portfolio/positions/{position_id}`       | One position                                 | None           |
-| POST   | `/api/v1/portfolio/positions/{position_id}/close` | Close a position                             | None           |
-| GET    | `/api/v1/strategies/`                             | List strategies                              | None           |
-| POST   | `/api/v1/strategies/`                             | Create a strategy                            | None           |
-| GET    | `/api/v1/strategies/{strategy_id}`                | One strategy                                 | None           |
-| PATCH  | `/api/v1/strategies/{strategy_id}`                | Update a strategy                            | None           |
-| DELETE | `/api/v1/strategies/{strategy_id}`                | Delete a strategy                            | None           |
-| POST   | `/api/v1/strategies/{strategy_id}/activate`       | Activate a strategy                          | None           |
-| POST   | `/api/v1/strategies/{strategy_id}/deactivate`     | Deactivate a strategy                        | None           |
-| POST   | `/api/v1/strategies/backtest`                     | Submit a background backtest                 | None           |
-| GET    | `/api/v1/strategies/backtests/{backtest_id}`      | Background backtest result                   | None           |
-| GET    | `/api/v1/strategies/{strategy_id}/backtests`      | A strategy's backtests                       | None           |
-| GET    | `/api/v1/strategies/{strategy_id}/performance`    | Strategy performance figures                 | None           |
-| GET    | `/api/v1/strategies/{strategy_id}/equity-curve`   | Strategy equity curve                        | None           |
-| POST   | `/api/v1/backtest/`                               | Run a backtest and wait for the result       | None           |
-| GET    | `/api/v1/backtest/{strategy_id}`                  | Backtest results kept in memory              | None           |
-| GET    | `/api/v1/risk/metrics`                            | Risk metrics                                 | None           |
-| GET    | `/api/v1/risk/stress-scenarios`                   | Stress scenarios                             | None           |
-| GET    | `/api/v1/risk/correlation-matrix`                 | Correlation matrix                           | None           |
-| GET    | `/api/v1/risk/radar`                              | Risk radar                                   | None           |
-| GET    | `/api/v1/market-data/status`                      | Active data provider and its health          | None           |
-| GET    | `/api/v1/market-data/quotes`                      | Quotes for the tracked tickers               | None           |
-| GET    | `/api/v1/market-data/batch-quotes`                | Quotes for chosen tickers                    | None           |
-| GET    | `/api/v1/market-data/quote/{ticker}`              | One quote (alias: `quotes/{ticker}`)         | None           |
-| GET    | `/api/v1/market-data/history/{ticker}`            | Price history (alias: `historical/{ticker}`) | None           |
-| GET    | `/api/v1/trading/orders`                          | List orders                                  | None           |
-| POST   | `/api/v1/trading/orders`                          | Place a simulated order                      | None           |
-| GET    | `/api/v1/trading/orders/{order_id}`               | One order                                    | None           |
-| DELETE | `/api/v1/trading/orders/{order_id}`               | Cancel a pending order                       | None           |
-| GET    | `/api/v1/research/papers`                         | List research papers                         | None           |
-| GET    | `/api/v1/research/papers/{paper_id}`              | One paper                                    | None           |
-| GET    | `/api/v1/alternative-data/sources`                | List alternative-data sources                | None           |
-| GET    | `/api/v1/alternative-data/sources/{source_id}`    | One source                                   | None           |
-| GET    | `/api/v1/alternative-data/{source_id}`            | A source's data                              | None           |
+| Method | Endpoint                                          | Description                                   | Authentication |
+| :----- | :------------------------------------------------ | :-------------------------------------------- | :------------- |
+| GET    | `/health`                                         | Liveness check                                | None           |
+| GET    | `/`                                               | Service name and version                      | None           |
+| POST   | `/api/auth/register`                              | Create an account                             | None           |
+| POST   | `/api/auth/login`                                 | Log in, returns a JWT                         | None           |
+| GET    | `/api/auth/profile`                               | Current user's profile                        | Bearer token   |
+| POST   | `/api/auth/refresh`                               | Issue a new token                             | Bearer token   |
+| POST   | `/api/auth/logout`                                | Log out (no server-side effect)               | None           |
+| POST   | `/api/auth/demo`                                  | Development only: a session for the demo user | None           |
+| GET    | `/api/v1/portfolio/`                              | Portfolio summary                             | None           |
+| GET    | `/api/v1/portfolio/{portfolio_id}`                | Portfolio summary by id                       | None           |
+| GET    | `/api/v1/portfolio/holdings`                      | Holdings                                      | None           |
+| GET    | `/api/v1/portfolio/performance`                   | Performance and equity curve                  | None           |
+| GET    | `/api/v1/portfolio/positions`                     | Open positions                                | None           |
+| GET    | `/api/v1/portfolio/positions/{position_id}`       | One position                                  | None           |
+| POST   | `/api/v1/portfolio/positions/{position_id}/close` | Close a position                              | None           |
+| GET    | `/api/v1/strategies/`                             | List strategies                               | None           |
+| POST   | `/api/v1/strategies/`                             | Create a strategy                             | None           |
+| GET    | `/api/v1/strategies/{strategy_id}`                | One strategy                                  | None           |
+| PATCH  | `/api/v1/strategies/{strategy_id}`                | Update a strategy                             | None           |
+| DELETE | `/api/v1/strategies/{strategy_id}`                | Delete a strategy                             | None           |
+| POST   | `/api/v1/strategies/{strategy_id}/activate`       | Activate a strategy                           | None           |
+| POST   | `/api/v1/strategies/{strategy_id}/deactivate`     | Deactivate a strategy                         | None           |
+| POST   | `/api/v1/strategies/backtest`                     | Submit a background backtest                  | None           |
+| GET    | `/api/v1/strategies/backtests/{backtest_id}`      | Background backtest result                    | None           |
+| GET    | `/api/v1/strategies/{strategy_id}/backtests`      | A strategy's backtests                        | None           |
+| GET    | `/api/v1/strategies/{strategy_id}/performance`    | Strategy performance figures                  | None           |
+| GET    | `/api/v1/strategies/{strategy_id}/equity-curve`   | Strategy equity curve                         | None           |
+| POST   | `/api/v1/backtest/`                               | Run a backtest and wait for the result        | None           |
+| GET    | `/api/v1/backtest/{strategy_id}`                  | Backtest results kept in memory               | None           |
+| GET    | `/api/v1/risk/metrics`                            | Risk metrics                                  | None           |
+| GET    | `/api/v1/risk/stress-scenarios`                   | Stress scenarios                              | None           |
+| GET    | `/api/v1/risk/correlation-matrix`                 | Correlation matrix                            | None           |
+| GET    | `/api/v1/risk/radar`                              | Risk radar                                    | None           |
+| GET    | `/api/v1/market-data/status`                      | Active data provider and its health           | None           |
+| GET    | `/api/v1/market-data/quotes`                      | Quotes for the tracked tickers                | None           |
+| GET    | `/api/v1/market-data/batch-quotes`                | Quotes for chosen tickers                     | None           |
+| GET    | `/api/v1/market-data/quote/{ticker}`              | One quote (alias: `quotes/{ticker}`)          | None           |
+| GET    | `/api/v1/market-data/history/{ticker}`            | Price history (alias: `historical/{ticker}`)  | None           |
+| GET    | `/api/v1/trading/orders`                          | List orders                                   | None           |
+| POST   | `/api/v1/trading/orders`                          | Place a simulated order                       | None           |
+| GET    | `/api/v1/trading/orders/{order_id}`               | One order                                     | None           |
+| DELETE | `/api/v1/trading/orders/{order_id}`               | Cancel a pending order                        | None           |
+| GET    | `/api/v1/research/papers`                         | List research papers                          | None           |
+| GET    | `/api/v1/research/papers/{paper_id}`              | One paper                                     | None           |
+| GET    | `/api/v1/alternative-data/sources`                | List alternative-data sources                 | None           |
+| GET    | `/api/v1/alternative-data/sources/{source_id}`    | One source                                    | None           |
+| GET    | `/api/v1/alternative-data/{source_id}`            | A source's data                               | None           |
 
 </details>
 
@@ -432,11 +433,11 @@ Run each command from the directory shown. All four suites run in CI, and the ba
 
 ### Test baseline
 
-Measured locally on 2026-12-18 (Python 3.12.3, Node 26.15) with the full `requirements.txt` installed, including PyTorch 2.16 (CPU), TensorFlow 2.16.2, Keras 3.15, Gymnasium, Stable-Baselines3 and yfinance 0.2.66. Updated after Task 2. The backend suite runs offline: `conftest.py` sets `MARKET_DATA_SOURCE=synthetic`, and the Yahoo Finance code path is tested against a fake provider.
+Measured locally on 2026-12-18 (Python 3.12.3, Node 26.15) with the full `requirements.txt` installed, including PyTorch 2.16 (CPU), TensorFlow 2.16.2, Keras 3.15, Gymnasium, Stable-Baselines3 and yfinance 0.2.66. Updated after Task 3. The backend suite runs offline: `conftest.py` sets `MARKET_DATA_SOURCE=synthetic`, and the Yahoo Finance code path is tested against a fake provider.
 
 | Suite     | Total | Passed | Failed | Skipped | Notes                                                                                                                     |
 | :-------- | ----: | -----: | -----: | ------: | :------------------------------------------------------------------------------------------------------------------------ |
-| Backend   |   440 |    439 |      0 |       1 | Without the ML libraries, 11 tests fail or cannot be collected                                                            |
+| Backend   |   454 |    453 |      0 |       1 | Without the ML libraries, 11 tests fail or cannot be collected                                                            |
 | AI models |   154 |    154 |      0 |       0 |                                                                                                                           |
 | Web       |    30 |     26 |      4 |       0 | All 4 failures are in `src/pages/Dashboard.test.tsx`: `localStorage` is undefined in the test environment (not yet fixed) |
 | Mobile    |   136 |    136 |      0 |       0 | Run `npm ci` first                                                                                                        |
@@ -486,7 +487,7 @@ Work on the `shassani` branch, one milestone at a time; each is tested and pushe
 | Task 0: Test environment and baseline   | Full dependency install, test baseline, ignore local databases                                                                  | All four suites run; baseline recorded in [Test baseline](#test-baseline)                                          | Done        |
 | Task 1: Real market data                | Yahoo Finance quotes and history, source labels, failure handling, `MARKET_DATA_SOURCE`                                         | Every response names its source; delayed data is never called real-time; tests run offline                         | Done        |
 | Task 2: Data-driven documentation       | Maturity matrix, stack, providers, strategy comparison, endpoint reference, roadmap, 12 charts from real data, generator script | Tables trace to code or tests; charts regenerate from a stored dataset; `--check` passes in CI; nothing fabricated | Done        |
-| Task 3: Authentication on endpoints     | Token required on data endpoints, users stored in the database                                                                  | Unauthenticated requests get 401; users survive a restart                                                          | Not started |
+| Task 3: Authentication on endpoints     | Token required on data endpoints, users stored in the database                                                                  | Unauthenticated requests get 401; users survive a restart                                                          | Done        |
 | Task 4: Per-user portfolio              | One portfolio per user, stored cash, positions valued at real prices                                                            | No shared `port-001`; totals add up across pages                                                                   | Not started |
 | Task 5: Trading updates the portfolio   | Fills change positions and cash; LIMIT and STOP orders fill                                                                     | An order's effect is visible in the portfolio and tested                                                           | Not started |
 | Task 6: Forecaster fix                  | `AdvancedTimeSeriesForecaster.predict` returns one value per window                                                             | `ml_alpha` predictions line up with their dates; regression test                                                   | Not started |
@@ -496,6 +497,14 @@ Work on the `shassani` branch, one milestone at a time; each is tested and pushe
 ## Development Log
 
 Changes made on the `shassani` branch, one task at a time, newest first.
+
+### Task 3: Sign-in required, accounts in the database (2026-12-18)
+
+- **Every data endpoint now needs a token.** All `/api/v1/*` routers and their unversioned aliases depend on `get_current_user`; only `/health` and `/api/auth/*` stay open. Before this, anyone who could reach the API could place orders, close positions or delete strategies.
+- **Accounts are stored in the database** (`users` table, model `db/models/user.py`, Alembic migration `003_add_users.py`) instead of an in-memory dict, so they survive restarts and work with several server processes.
+- **Demo sign-in is real.** The web app's "Continue with a demo account" used to make up a local token. It now calls a new development-only `POST /api/auth/demo`, which signs in as a shared demo user with a random, unknown password; the endpoint returns 404 in production and staging. The offline demo session is kept for when no backend is reachable.
+- **Expired sessions end cleanly.** The web app signs out and returns to sign-in when the API rejects its token; the mobile app already did this.
+- **Tests.** `tests/test_auth.py` replaces `test_auth.py` and `test_authentication.py`: accounts in the database, forged and expired tokens, the demo endpoint, 401 on data endpoints, and a check that every endpoint in the OpenAPI schema outside auth and health is protected. Other API tests run as a signed-in test user (`conftest.py`).
 
 ### Task 2: Data-driven documentation (2026-12-18)
 

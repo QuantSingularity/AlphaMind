@@ -40,8 +40,8 @@ export const SignIn: React.FC = () => {
     }
   };
 
-  const handleDemo = () => {
-    loginDemo();
+  const handleDemo = async () => {
+    await loginDemo();
     navigate("/dashboard", { replace: true });
   };
 

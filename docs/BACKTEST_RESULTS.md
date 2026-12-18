@@ -4,10 +4,11 @@ This document explains how backtests work in AlphaMind and how to read the outpu
 
 ## Running a backtest
 
-Via the API:
+Via the API (with a token from `/api/auth/login`, or `/api/auth/demo` in development):
 
 ```bash
 curl -s -X POST http://localhost:8000/api/v1/backtest/ \
+  -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{
     "strategyId": "<id from /api/v1/strategies/>",
