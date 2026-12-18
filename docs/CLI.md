@@ -16,6 +16,12 @@ AlphaMind ships shell helpers in `scripts/` for common tasks. Run them from the 
 | `deploy_automation.sh` | Deployment automation.                                        |
 | `release.sh`           | Release tasks.                                                |
 
+Python helper (run with the backend's environment, from the repository root):
+
+| Script                              | Purpose                                                                                                                                                            |
+| :---------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scripts/generate_readme_charts.py` | Rebuild the README charts and strategy table from stored Yahoo Finance data. `--refresh` downloads the data again; `--check` verifies everything, writing nothing. |
+
 There is no bespoke `alphamind` command-line binary; the backend is started with `python -m main` from `code/backend`, and the frontends with their npm scripts.
 
 ## Common npm scripts

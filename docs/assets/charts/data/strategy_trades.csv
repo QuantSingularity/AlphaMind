@@ -1,0 +1,84 @@
+strategy,date,side,price
+Momentum,2021-02-02,buy,353.4429
+Momentum,2021-09-21,sell,405.5346
+Momentum,2021-10-18,buy,418.2997
+Momentum,2021-12-01,sell,421.3117
+Momentum,2021-12-27,buy,447.9955
+Momentum,2022-01-20,sell,419.2724
+Momentum,2022-03-18,buy,418.5593
+Momentum,2022-04-22,sell,401.0784
+Momentum,2022-06-07,buy,391.4601
+Momentum,2022-06-13,sell,353.0288
+Momentum,2022-07-15,buy,364.2043
+Momentum,2022-08-30,sell,376.4982
+Momentum,2022-10-24,buy,359.7562
+Momentum,2022-12-16,sell,365.5322
+Momentum,2023-01-17,buy,379.4371
+Momentum,2023-02-24,sell,378.0355
+Momentum,2023-03-29,buy,384.3132
+Momentum,2023-08-15,sell,425.5801
+Momentum,2023-09-14,buy,432.8447
+Momentum,2023-09-21,sell,415.9918
+Momentum,2023-11-10,buy,424.9677
+Momentum,2024-04-17,sell,486.1460
+Momentum,2024-05-13,buy,506.0213
+Momentum,2024-08-02,sell,519.2349
+Momentum,2024-08-21,buy,546.3531
+Momentum,2024-12-30,sell,576.8290
+Momentum,2025-01-21,buy,591.4901
+Momentum,2025-02-27,sell,573.7205
+Momentum,2025-05-02,buy,557.5681
+Momentum,2025-11-20,sell,645.5006
+Momentum,2025-12-05,buy,678.4391
+Mean reversion,2021-02-26,buy,352.3405
+Mean reversion,2021-03-11,sell,364.4674
+Mean reversion,2021-05-12,buy,376.7752
+Mean reversion,2021-05-28,sell,390.2939
+Mean reversion,2021-06-18,buy,386.8751
+Mean reversion,2021-06-22,sell,394.4327
+Mean reversion,2021-09-17,buy,412.8838
+Mean reversion,2021-10-14,sell,413.8298
+Mean reversion,2021-11-26,buy,429.3187
+Mean reversion,2021-12-15,sell,440.1093
+Mean reversion,2021-12-20,buy,427.0816
+Mean reversion,2021-12-22,sell,438.9245
+Mean reversion,2022-01-18,buy,428.4990
+Mean reversion,2022-03-17,sell,413.9418
+Mean reversion,2022-04-12,buy,412.6932
+Mean reversion,2022-05-27,sell,390.9300
+Mean reversion,2022-06-10,buy,367.0351
+Mean reversion,2022-07-19,sell,370.8821
+Mean reversion,2022-08-26,buy,383.2877
+Mean reversion,2022-10-21,sell,355.3362
+Mean reversion,2022-12-09,buy,373.4391
+Mean reversion,2023-01-11,sell,377.2153
+Mean reversion,2023-02-21,buy,380.6963
+Mean reversion,2023-03-29,sell,384.2364
+Mean reversion,2023-04-26,buy,387.1955
+Mean reversion,2023-04-28,sell,398.1948
+Mean reversion,2023-05-04,buy,387.9329
+Mean reversion,2023-05-17,sell,397.5245
+Mean reversion,2023-08-09,buy,428.4140
+Mean reversion,2023-08-29,sell,431.6050
+Mean reversion,2023-09-20,buy,423.0676
+Mean reversion,2023-10-16,sell,420.4758
+Mean reversion,2023-10-20,buy,406.2371
+Mean reversion,2023-11-03,sell,419.1740
+Mean reversion,2024-04-12,buy,496.2488
+Mean reversion,2024-05-06,sell,501.7050
+Mean reversion,2024-07-24,buy,527.4566
+Mean reversion,2024-08-15,sell,538.8875
+Mean reversion,2024-09-06,buy,526.6089
+Mean reversion,2024-09-16,sell,548.4071
+Mean reversion,2024-10-31,buy,555.8689
+Mean reversion,2024-11-06,sell,577.6502
+Mean reversion,2024-12-18,buy,573.1127
+Mean reversion,2025-01-17,sell,586.0079
+Mean reversion,2025-02-21,buy,588.4397
+Mean reversion,2025-04-29,sell,545.2208
+Mean reversion,2025-08-01,buy,613.4448
+Mean reversion,2025-08-08,sell,628.5733
+Mean reversion,2025-10-10,buy,646.1146
+Mean reversion,2025-10-20,sell,664.0685
+Mean reversion,2025-11-17,buy,658.6308
+Mean reversion,2025-11-28,sell,676.0283

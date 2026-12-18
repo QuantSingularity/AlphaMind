@@ -249,3 +249,59 @@ class TestRunBacktestDetailed:
             initial_capital=100_000.0,
         )
         assert time.time() - t0 < 15.0
+
+
+class TestRuleBasedOnSuppliedPrices:
+    """run_rule_based_on_prices - the path the README charts use with real
+    Yahoo Finance history (scripts/generate_readme_charts.py)."""
+
+    @staticmethod
+    def _rise_then_fall():
+        import numpy as np
+        import pandas as pd
+
+        dates = pd.bdate_range("2024-01-01", periods=80)
+        close = np.concatenate([np.linspace(100, 150, 40), np.linspace(150, 90, 40)])
+        return pd.DataFrame({"close": close}, index=dates)
+
+    def test_momentum_completes_one_round_trip(self) -> None:
+        from app.services.backtest_runner import run_rule_based_on_prices
+
+        prices = self._rise_then_fall()
+        result = run_rule_based_on_prices(
+            "momentum", {"lookback": 5, "threshold": 0.02}, prices, 100_000.0
+        )
+        # Buys on the way up, sells once the 5-day return turns negative.
+        assert result["completedTrades"] == 1
+        assert result["openPositionAtEnd"] is False
+        sides = [t["side"] for t in result["trades"]]
+        assert sides == ["buy", "sell"]
+        assert result["trades"][0]["date"] < result["trades"][1]["date"]
+        assert len(result["trajectory"]["dates"]) == len(prices)
+
+    def test_benchmark_is_buy_and_hold_of_the_series(self) -> None:
+        from app.services.backtest_runner import run_rule_based_on_prices
+
+        prices = self._rise_then_fall()
+        result = run_rule_based_on_prices(
+            "mean_reversion", {"lookback": 10, "z_threshold": 1.0}, prices, 1_000.0
+        )
+        expected = prices["close"].iloc[-1] / prices["close"].iloc[0] - 1
+        assert result["benchmarkStats"]["totalReturn"] == pytest.approx(expected)
+        assert result["benchmarkStats"]["maxDrawdown"] == pytest.approx(0.4)
+
+    def test_rejects_unsupported_input(self) -> None:
+        import pandas as pd
+        from app.services.backtest_runner import run_rule_based_on_prices
+
+        prices = self._rise_then_fall()
+        with pytest.raises(ValueError):
+            run_rule_based_on_prices("rl_agent", {}, prices, 1_000.0)
+        with pytest.raises(ValueError):
+            run_rule_based_on_prices(
+                "momentum", {}, prices.reset_index(drop=True), 1_000.0
+            )
+        with pytest.raises(ValueError):
+            run_rule_based_on_prices(
+                "momentum", {}, pd.DataFrame({"open": [1.0, 2.0]}), 1_000.0
+            )

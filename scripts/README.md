@@ -184,3 +184,13 @@ If you encounter any issues with the scripts:
 ## License
 
 These scripts are provided under the same license as the AlphaMind repository.
+
+## README charts
+
+`generate_readme_charts.py` (with `readme_chart_plots.py`) rebuilds the charts in `docs/assets/charts/` and the README strategy table from real Yahoo Finance data stored in `docs/assets/charts/data/`. Run it from the repository root with `code/backend/requirements.txt` installed:
+
+```bash
+python scripts/generate_readme_charts.py            # rebuild from the stored dataset
+python scripts/generate_readme_charts.py --refresh  # download the dataset again first
+python scripts/generate_readme_charts.py --check    # verify only
+```

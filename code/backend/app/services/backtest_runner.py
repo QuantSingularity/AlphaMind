@@ -249,6 +249,24 @@ def _run_rule_based_trajectory(
 ) -> Trajectory:
     """Simple, real momentum / mean-reversion rules (no ai_models needed)."""
     prices = generate_ohlcv(symbol, start_date, end_date, seed=parameters.get("seed"))
+    engine = _run_rule_based_engine(
+        strategy_type, parameters, symbol, prices, start_date, end_date, initial_capital
+    )
+    return _trajectory_from_engine(engine, prices, symbol, initial_capital)
+
+
+def _run_rule_based_engine(
+    strategy_type: str,
+    parameters: Dict[str, Any],
+    symbol: str,
+    prices: pd.DataFrame,
+    start_date: str,
+    end_date: str,
+    initial_capital: float,
+) -> BacktestEngine:
+    """Run a momentum / mean-reversion rule over ``prices`` (a frame with a
+    DatetimeIndex and at least a ``close`` column) and return the finished
+    engine. Signals use each day's close and orders fill at that close."""
     lookback = int(parameters.get("lookback", 20))
     closes = prices["close"]
 
@@ -297,7 +315,68 @@ def _run_rule_based_trajectory(
         end_date=end_date,
     )
     engine.run(strategy_fn)
-    return _trajectory_from_engine(engine, prices, symbol, initial_capital)
+    return engine
+
+
+def _completed_round_trips(engine: BacktestEngine) -> int:
+    """Long-only rules: every filled SELL closes a position, so it ends one
+    completed (round-trip) trade. A position still open at the end is not
+    counted."""
+    return sum(1 for o in engine.filled_orders if o.side == OrderSide.SELL)
+
+
+def run_rule_based_on_prices(
+    strategy_type: str,
+    parameters: Dict[str, Any],
+    prices: pd.DataFrame,
+    initial_capital: float,
+    symbol: str = "SYMBOL",
+) -> Dict[str, Any]:
+    """Backtest ``momentum`` or ``mean_reversion`` on a supplied daily price
+    series, for example real Yahoo Finance history, instead of the synthetic
+    series the API uses. Same rules, engine, costs (0.1% commission, 1 bp
+    slippage) and metrics as ``run_backtest_detailed``.
+
+    Returns ``stats`` and ``benchmarkStats`` (buy-and-hold of the same series,
+    no costs) in the ``run_backtest_detailed`` shape, plus ``completedTrades``
+    (round trips), ``openPositionAtEnd`` and ``trades`` (each fill's date,
+    side and price). Note that ``stats["totalTrades"]``
+    counts days the equity changed, not trades.
+    """
+    if strategy_type not in ("momentum", "mean_reversion"):
+        raise ValueError(f"Unsupported strategy_type for real prices: {strategy_type}")
+    if not isinstance(prices.index, pd.DatetimeIndex) or "close" not in prices:
+        raise ValueError("prices needs a DatetimeIndex and a 'close' column")
+    if len(prices) < 2:
+        raise ValueError("prices needs at least two rows")
+    prices = prices.sort_index()
+    start = str(prices.index[0].date())
+    end = str(prices.index[-1].date())
+    engine = _run_rule_based_engine(
+        strategy_type, parameters, symbol, prices, start, end, initial_capital
+    )
+    trajectory = _trajectory_from_engine(engine, prices, symbol, initial_capital)
+    benchmark = Trajectory(
+        dates=trajectory["dates"],
+        equity=trajectory["benchmark"],
+        benchmark=trajectory["benchmark"],
+        trade_flags=[False] * len(trajectory["dates"]),
+    )
+    return {
+        "trajectory": trajectory,
+        "stats": _compute_full_stats(trajectory, initial_capital),
+        "benchmarkStats": _compute_full_stats(benchmark, initial_capital),
+        "completedTrades": _completed_round_trips(engine),
+        "trades": [
+            {
+                "date": str(pd.Timestamp(o.filled_time).date()),
+                "side": o.side.value,
+                "price": float(o.filled_price),
+            }
+            for o in engine.filled_orders
+        ],
+        "openPositionAtEnd": bool(engine.portfolio.get_position(symbol).quantity > 0),
+    }
 
 
 def _trajectory_from_engine(

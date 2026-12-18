@@ -32,7 +32,11 @@ A strategy's `type` (`momentum` | `mean_reversion` | `ml_alpha` | `rl_agent`) de
 | `momentum`       | An N-day momentum rule (buy/sell when the trailing return crosses a threshold), via the same `BacktestEngine`.                                                                                                |
 | `mean_reversion` | A rolling z-score rule (buy/sell when price deviates from its rolling mean), via the same `BacktestEngine`.                                                                                                   |
 
-All four run against a synthetic, seeded GBM price series (`app/services/synthetic_market_data.py`) rather than a real market-data connector, so a backtest is fully reproducible given the same strategy parameters and date range - none of the connectors in `backend/market_data/connectors/` work without real API credentials, and this codebase has no other built-in historical data source.
+All four run against a synthetic, seeded GBM price series (`app/services/synthetic_market_data.py`) rather than a real market-data connector, so a backtest is fully reproducible given the same strategy parameters and date range - none of the connectors in `backend/market_data/connectors/` are wired in. Real daily history is available from Yahoo Finance through `app/services/market_data_service.py`, but the backtest API does not use it yet.
+
+## Backtests on real prices
+
+`run_rule_based_on_prices()` in `app/services/backtest_runner.py` runs the `momentum` and `mean_reversion` rules on a price series you supply, with the same engine, costs and metrics as the API. `scripts/generate_readme_charts.py` uses it on real SPY history from Yahoo Finance (2021-01-04 to 2025-12-31); the results are in the README's [Strategy Comparison](../README.md#strategy-comparison), with the data and provenance in [assets/charts/data/](assets/charts/data/). Those are historical simulations with untuned default parameters, not a trading record. Unlike the API's `totalTrades`, that table counts completed round-trip trades.
 
 ## Reading the result
 
