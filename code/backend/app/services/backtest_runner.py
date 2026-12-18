@@ -39,10 +39,11 @@ backtest is reproducible given the same inputs.
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, TypedDict
+from typing import Any, Dict, List, Optional, TypedDict
 
 import numpy as np
 import pandas as pd
+from app.services import metrics
 from app.services.synthetic_market_data import generate_ohlcv
 from backend.market_data.backtesting import (
     BacktestEngine,
@@ -64,6 +65,9 @@ class Trajectory(TypedDict):
     equity: List[float]  # length N+1; equity[0] == initial_capital
     benchmark: List[float]  # length N+1; buy-and-hold reference, same scale
     trade_flags: List[bool]  # length N+1; True on days a trade executed
+    # Return of each completed round trip (buy, then the sell that closes
+    # it), after costs; None when the strategy has no discrete trades.
+    trade_returns: Optional[List[float]]
 
 
 def _business_dates(start_date: str, n: int) -> List[str]:
@@ -146,6 +150,8 @@ def _run_rl_agent_trajectory(
         equity=equity,
         benchmark=benchmark,
         trade_flags=trade_flags,
+        # Continuous rebalancing between assets: no round trips to count.
+        trade_returns=None,
     )
 
 
@@ -325,6 +331,26 @@ def _completed_round_trips(engine: BacktestEngine) -> int:
     return sum(1 for o in engine.filled_orders if o.side == OrderSide.SELL)
 
 
+def _round_trip_returns(engine: BacktestEngine) -> List[float]:
+    """Return of each completed round trip, after commission: the sale
+    proceeds over the average cost of the shares sold, minus 1."""
+    cost: Dict[str, float] = {}
+    qty: Dict[str, float] = {}
+    out: List[float] = []
+    for o in engine.filled_orders:
+        q, p = float(o.filled_quantity or o.quantity), float(o.filled_price)
+        c = float(getattr(o, "commission", 0.0) or 0.0)
+        if o.side == OrderSide.BUY:
+            cost[o.symbol] = cost.get(o.symbol, 0.0) + q * p + c
+            qty[o.symbol] = qty.get(o.symbol, 0.0) + q
+        elif qty.get(o.symbol, 0.0) > 0:
+            basis = cost[o.symbol] / qty[o.symbol] * q
+            out.append((q * p - c) / basis - 1 if basis else 0.0)
+            cost[o.symbol] -= basis
+            qty[o.symbol] -= q
+    return out
+
+
 def run_rule_based_on_prices(
     strategy_type: str,
     parameters: Dict[str, Any],
@@ -340,8 +366,7 @@ def run_rule_based_on_prices(
     Returns ``stats`` and ``benchmarkStats`` (buy-and-hold of the same series,
     no costs) in the ``run_backtest_detailed`` shape, plus ``completedTrades``
     (round trips), ``openPositionAtEnd`` and ``trades`` (each fill's date,
-    side and price). Note that ``stats["totalTrades"]``
-    counts days the equity changed, not trades.
+    side and price). ``stats["totalTrades"]`` equals ``completedTrades``.
     """
     if strategy_type not in ("momentum", "mean_reversion"):
         raise ValueError(f"Unsupported strategy_type for real prices: {strategy_type}")
@@ -361,6 +386,7 @@ def run_rule_based_on_prices(
         equity=trajectory["benchmark"],
         benchmark=trajectory["benchmark"],
         trade_flags=[False] * len(trajectory["dates"]),
+        trade_returns=None,
     )
     return {
         "trajectory": trajectory,
@@ -393,6 +419,7 @@ def _trajectory_from_engine(
             equity=[initial_capital],
             benchmark=[initial_capital],
             trade_flags=[False],
+            trade_returns=[],
         )
     dates = [str(p["time"].date()) for p in points]
     equity = [float(p["equity"]) for p in points]
@@ -404,7 +431,11 @@ def _trajectory_from_engine(
     equity_arr = np.array(equity)
     trade_flags = [False] + list(np.abs(np.diff(equity_arr)) > 1e-9)
     return Trajectory(
-        dates=dates, equity=equity, benchmark=benchmark, trade_flags=trade_flags
+        dates=dates,
+        equity=equity,
+        benchmark=benchmark,
+        trade_flags=trade_flags,
+        trade_returns=_round_trip_returns(engine),
     )
 
 
@@ -438,40 +469,16 @@ def _compute_simple_stats(
     trajectory: Trajectory, initial_capital: float
 ) -> Dict[str, Any]:
     """The 6-field subset app.services.strategy_service.complete_backtest
-    stores (used by the async /api/v1/strategies/backtest flow)."""
-    equity = np.array(trajectory["equity"])
-    trade_flags = np.array(trajectory["trade_flags"])
-    total_return = float(equity[-1] / initial_capital - 1) if initial_capital else 0.0
-    step_returns = np.diff(equity) / np.where(equity[:-1] == 0, 1, equity[:-1])
-    volatility = (
-        float(np.std(step_returns) * np.sqrt(_TRADING_DAYS_PER_YEAR))
-        if len(step_returns)
-        else 0.0
-    )
-    mean_return = float(np.mean(step_returns)) if len(step_returns) else 0.0
-    sharpe_ratio = (
-        float((mean_return * _TRADING_DAYS_PER_YEAR) / volatility)
-        if volatility > 0
-        else 0.0
-    )
-    running_max = np.maximum.accumulate(equity)
-    drawdowns = np.where(running_max > 0, (equity - running_max) / running_max, 0.0)
-    max_drawdown = float(abs(drawdowns.min())) if len(drawdowns) else 0.0
-
-    total_trades = int(trade_flags.sum())
-    if total_trades > 0 and len(step_returns):
-        trade_returns = step_returns[trade_flags[1:]]
-        win_rate = float(np.mean(trade_returns > 0)) if len(trade_returns) else 0.0
-    else:
-        win_rate = 0.0
-
+    stores (used by the async /api/v1/strategies/backtest flow). Same
+    formulas as the full stats."""
+    full = _compute_full_stats(trajectory, initial_capital)
     return {
-        "final_capital": float(equity[-1]),
-        "total_return": total_return,
-        "sharpe_ratio": sharpe_ratio,
-        "max_drawdown": max_drawdown,
-        "total_trades": total_trades,
-        "win_rate": win_rate,
+        "final_capital": full["finalCapital"],
+        "total_return": full["totalReturn"],
+        "sharpe_ratio": full["sharpeRatio"],
+        "max_drawdown": full["maxDrawdown"],
+        "total_trades": full["totalTrades"],
+        "win_rate": full["winRate"],
     }
 
 
@@ -479,77 +486,39 @@ def _compute_full_stats(
     trajectory: Trajectory, initial_capital: float
 ) -> Dict[str, Any]:
     """The full field set app/api/v1/routers/backtest.py's BacktestResult
-    needs (used by the live, frontend-facing /api/v1/backtest endpoint)."""
+    needs, from the shared formulas in app.services.metrics. Trade counts and
+    win rates are over completed round trips, not days. A metric that cannot
+    be measured (for example a Sharpe ratio with no price movement) is None."""
     dates = trajectory["dates"]
-    equity = np.array(trajectory["equity"])
-    benchmark = np.array(trajectory["benchmark"])
-    trade_flags = np.array(trajectory["trade_flags"])
+    equity = np.array(trajectory["equity"], dtype=float)
+    benchmark = np.array(trajectory["benchmark"], dtype=float)
 
     total_return = float(equity[-1] / initial_capital - 1) if initial_capital else 0.0
-    n_days = max(len(equity) - 1, 1)
-    annualised_return = (
-        float((1 + total_return) ** (_TRADING_DAYS_PER_YEAR / n_days) - 1)
-        if total_return > -1
-        else -1.0
+    m = metrics.curve_metrics(equity)
+    dd = metrics.drawdowns(equity)
+    max_drawdown = m["maxDrawdown"] or 0.0
+    annualised = m["annualisedReturn"]
+    calmar_ratio = (
+        float(annualised / max_drawdown)
+        if annualised is not None and max_drawdown > 0
+        else None
     )
-
-    step_returns = np.diff(equity) / np.where(equity[:-1] == 0, 1, equity[:-1])
-    volatility = (
-        float(np.std(step_returns) * np.sqrt(_TRADING_DAYS_PER_YEAR))
-        if len(step_returns)
-        else 0.0
-    )
-    mean_return = float(np.mean(step_returns)) if len(step_returns) else 0.0
-    sharpe_ratio = (
-        float((mean_return * _TRADING_DAYS_PER_YEAR) / volatility)
-        if volatility > 0
-        else 0.0
-    )
-
-    downside_returns = step_returns[step_returns < 0]
-    downside_vol = (
-        float(np.std(downside_returns) * np.sqrt(_TRADING_DAYS_PER_YEAR))
-        if len(downside_returns)
-        else 0.0
-    )
-    sortino_ratio = (
-        float((mean_return * _TRADING_DAYS_PER_YEAR) / downside_vol)
-        if downside_vol > 0
-        else 0.0
-    )
-
-    running_max = np.maximum.accumulate(equity)
-    drawdowns = np.where(running_max > 0, (equity - running_max) / running_max, 0.0)
-    max_drawdown = float(abs(drawdowns.min())) if len(drawdowns) else 0.0
-    calmar_ratio = float(annualised_return / max_drawdown) if max_drawdown > 0 else 0.0
 
     max_drawdown_duration = 0
     current_run = 0
-    for d in drawdowns:
+    for d in dd:
         if d < 0:
             current_run += 1
             max_drawdown_duration = max(max_drawdown_duration, current_run)
         else:
             current_run = 0
 
-    total_trades = int(trade_flags.sum())
-    wins = step_returns[step_returns > 0]
-    losses = step_returns[step_returns < 0]
-    win_rate = float(len(wins) / len(step_returns)) if len(step_returns) else 0.0
-    gross_profit = float(wins.sum() * initial_capital)
-    gross_loss = float(abs(losses.sum()) * initial_capital)
-    profit_factor = (
-        float(gross_profit / gross_loss)
-        if gross_loss > 0
-        else (0.0 if not len(wins) else 10.0)
-    )
-    avg_win = float(wins.mean()) if len(wins) else 0.0
-    avg_loss = float(losses.mean()) if len(losses) else 0.0
+    trades = metrics.trade_stats(trajectory.get("trade_returns"))
 
-    best_month = 0.0
-    worst_month = 0.0
+    best_month = None
+    worst_month = None
     if len(dates) > 1:
-        equity_series = pd.Series(equity[1:], index=pd.to_datetime(dates[1:]))
+        equity_series = pd.Series(equity, index=pd.to_datetime(dates))
         monthly = equity_series.resample("ME").last().pct_change().dropna()
         if len(monthly):
             best_month = float(monthly.max())
@@ -560,7 +529,7 @@ def _compute_full_stats(
             "date": dates[i],
             "equity": round(float(equity[i]), 2),
             "benchmark": round(float(benchmark[i]), 2),
-            "drawdown": round(float(drawdowns[i]) * 100, 3),
+            "drawdown": round(float(dd[i]) * 100, 3),
         }
         for i in range(len(dates))
     ]
@@ -568,17 +537,17 @@ def _compute_full_stats(
     return {
         "finalCapital": float(equity[-1]),
         "totalReturn": total_return,
-        "annualisedReturn": annualised_return,
-        "sharpeRatio": sharpe_ratio,
-        "sortinoRatio": sortino_ratio,
+        "annualisedReturn": annualised if annualised is not None else 0.0,
+        "sharpeRatio": m["sharpeRatio"],
+        "sortinoRatio": m["sortinoRatio"],
         "calmarRatio": calmar_ratio,
         "maxDrawdown": max_drawdown,
         "maxDrawdownDuration": max_drawdown_duration,
-        "winRate": win_rate,
-        "profitFactor": profit_factor,
-        "totalTrades": total_trades,
-        "avgWin": avg_win,
-        "avgLoss": avg_loss,
+        "winRate": trades["winRate"],
+        "profitFactor": trades["profitFactor"],
+        "totalTrades": trades["totalTrades"],
+        "avgWin": trades["avgWin"],
+        "avgLoss": trades["avgLoss"],
         "bestMonth": best_month,
         "worstMonth": worst_month,
         "equityCurve": equity_curve,

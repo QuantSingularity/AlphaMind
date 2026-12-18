@@ -52,7 +52,8 @@ async def get_strategy_service(
 async def get_risk_service(
     session: AsyncSession = Depends(get_db),
 ) -> RiskService:
-    return RiskService(session)
+    # Risk is measured from a year of daily closes from the market data feed.
+    return RiskService(session, market=_market_data_service)
 
 
 # MarketDataService is stateless (holds only config from env), so we can

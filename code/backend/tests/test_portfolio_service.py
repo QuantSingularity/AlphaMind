@@ -141,9 +141,10 @@ class TestPortfolioService:
             + 30 * bars["TSLA"][day]
         )
         assert curve[0]["value"] == pytest.approx(expected, abs=0.01)
-        for key in ("sharpeRatio", "maxDrawdown", "volatility", "totalReturn"):
+        for key in ("sharpeRatio", "maxDrawdown", "volatility", "totalReturn", "beta"):
             assert key in perf["metrics"]
-        assert 0.0 <= perf["metrics"]["winRate"] <= 1.0
+        assert perf["metrics"]["maxDrawdown"] >= 0
+        assert perf["benchmark"] == "SPY"
         assert perf["priceSource"] == "synthetic (synthetic)"
 
     async def test_positions_revalued_at_feed_price(self, db_session):

@@ -441,11 +441,16 @@ class BacktestEngine:
                         f"DataFrame for {symbol} must have datetime index or timestamp column"
                     )
         if start_date or end_date:
-            for symbol, df in self.data.items():
+            for symbol in list(self.data):
+                df = self.data[symbol]
+                # Apply both bounds to the same frame. The end filter used to
+                # start again from the unfiltered frame, which dropped the
+                # start date whenever an end date was also given.
                 if start_date:
-                    self.data[symbol] = df[df.index >= pd.to_datetime(start_date)]
+                    df = df[df.index >= pd.to_datetime(start_date)]
                 if end_date:
-                    self.data[symbol] = df[df.index <= pd.to_datetime(end_date)]
+                    df = df[df.index <= pd.to_datetime(end_date)]
+                self.data[symbol] = df
         all_dates = set()
         for df in self.data.values():
             all_dates.update(df.index)

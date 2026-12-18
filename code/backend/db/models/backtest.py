@@ -23,10 +23,12 @@ class BacktestRun(Base):
     final_capital: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
 
     total_return: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
-    sharpe_ratio: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    # Empty when it cannot be measured (see app/services/metrics.py).
+    sharpe_ratio: Mapped[float | None] = mapped_column(Float, nullable=True)
     max_drawdown: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
-    total_trades: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    win_rate: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    # Completed round trips; empty for strategies without discrete trades.
+    total_trades: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    win_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     # pending | running | completed | failed
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")

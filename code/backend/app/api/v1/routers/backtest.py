@@ -16,7 +16,7 @@ data).
 """
 
 import uuid
-from typing import List
+from typing import Optional, List
 
 from app.services import StrategyService, get_strategy_service
 from app.services.backtest_runner import run_backtest_detailed
@@ -61,18 +61,21 @@ class BacktestResult(BaseModel):
     finalCapital: float
     totalReturn: float
     annualisedReturn: float
-    sharpeRatio: float
-    sortinoRatio: float
-    calmarRatio: float
-    maxDrawdown: float
+    # None means "cannot be measured" (for example no price movement, no
+    # losing trade for a profit factor, or no round trips for rl_agent).
+    sharpeRatio: Optional[float] = None
+    sortinoRatio: Optional[float] = None
+    calmarRatio: Optional[float] = None
+    maxDrawdown: float  # positive fraction
     maxDrawdownDuration: int = 0  # default so older callers don't break
-    winRate: float
-    profitFactor: float
-    totalTrades: int
-    avgWin: float
-    avgLoss: float
-    bestMonth: float
-    worstMonth: float
+    # Over completed round trips (a buy and the sell that closes it).
+    winRate: Optional[float] = None
+    profitFactor: Optional[float] = None
+    totalTrades: Optional[int] = None
+    avgWin: Optional[float] = None
+    avgLoss: Optional[float] = None
+    bestMonth: Optional[float] = None
+    worstMonth: Optional[float] = None
     equityCurve: List[EquityPoint] = []
 
 

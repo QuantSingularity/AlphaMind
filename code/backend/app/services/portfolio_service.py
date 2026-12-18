@@ -12,10 +12,10 @@ the new prices are saved. Without one, the stored prices are used.
 from __future__ import annotations
 
 import logging
-import math
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from app.services import metrics
 from app.services.market_data_service import MarketDataError, MarketDataService
 from db.models.portfolio import Portfolio
 from db.repositories.portfolio_repository import (
@@ -31,6 +31,8 @@ _DEFAULT_PORTFOLIO_ID = DEMO_PORTFOLIO_ID
 # Calendar days of history per performance timeframe.
 _TIMEFRAME_DAYS = {"1W": 7, "1M": 30, "3M": 90, "6M": 182, "1Y": 365}
 STORED_PRICES = "stored"
+# Benchmark for beta and alpha.
+BENCHMARK_TICKER = "SPY"
 
 
 class PortfolioService:
@@ -216,52 +218,88 @@ class PortfolioService:
     ) -> Dict[str, Any]:
         """Value of the current holdings plus cash at each daily close of the
         timeframe. This shows how today's portfolio would have moved; it is
-        not a record of past trading (there is no trade history yet)."""
+        not a record of past trading (there is no trade history yet).
+        Metrics come from app.services.metrics, the same formulas the risk
+        page and backtests use."""
         days = _TIMEFRAME_DAYS.get(timeframe, 30)
         account = await self._account(portfolio_id)
-        positions, _, info = await self._open_positions(portfolio_id)
-        basis = "Current holdings valued at past daily closes, plus current cash"
-        equity_curve: List[Dict[str, Any]] = []
-        if self._market is not None:
-            try:
-                equity_curve = await self._holdings_curve(positions, account.cash, days)
-            except MarketDataError as exc:
-                logger.warning("No price history for the equity curve: %s", exc)
-        total_value = account.cash + sum(
-            p.quantity * p.current_price for p in positions
-        )
-        metrics = self._compute_metrics(equity_curve)
-        if metrics:
-            metrics["totalReturn"] = round(
-                (total_value - account.initial_capital) / account.initial_capital, 4
+        history = await self.holdings_history(portfolio_id, days)
+        curve = history["curve"]
+        equity_curve = [
+            {"timestamp": d, "value": round(v, 2)}
+            for d, v in zip(history["dates"], curve)
+        ]
+        metrics_out: Dict[str, Any] = {}
+        if len(curve) >= 2:
+            metrics_out = metrics.rounded(
+                metrics.curve_metrics(curve, history["benchmark"])
+            )
+            metrics_out["totalReturn"] = round(
+                (history["totalValue"] - account.initial_capital)
+                / account.initial_capital,
+                4,
             )
         return {
             "equityCurve": equity_curve,
-            "metrics": metrics,
-            "basis": basis if equity_curve else "Not yet measured: no price history",
-            **info,
+            "metrics": metrics_out,
+            "basis": (
+                "Current holdings valued at past daily closes, plus current cash"
+                if equity_curve
+                else "Not yet measured: no price history"
+            ),
+            "benchmark": BENCHMARK_TICKER if history["benchmark"] else None,
+            **history["priceInfo"],
         }
 
-    async def _holdings_curve(
-        self, positions: List[Any], cash: float, days: int
-    ) -> List[Dict[str, Any]]:
-        if not positions:
-            return []
-        closes: Dict[str, Dict[str, float]] = {}
-        for p in positions:
-            bars = await self._market.get_ohlcv(p.ticker, days=days)
-            closes[p.ticker] = {b["timestamp"][:10]: b["close"] for b in bars}
-        # Only dates where every holding has a close; never fill gaps.
+    async def holdings_history(self, portfolio_id: str, days: int) -> Dict[str, Any]:
+        """Daily closes of each holding over the last *days* calendar days,
+        the portfolio value on each of those days (current quantities plus
+        current cash) and the benchmark's closes on the same days. Only days
+        on which every holding has a close are used; gaps are never filled."""
+        account = await self._account(portfolio_id)
+        positions, _, info = await self._open_positions(portfolio_id)
+        total_value = account.cash + sum(
+            p.quantity * p.current_price for p in positions
+        )
+        empty = {
+            "dates": [],
+            "curve": [],
+            "benchmark": None,
+            "closes": {},
+            "positions": positions,
+            "totalValue": total_value,
+            "priceInfo": info,
+        }
+        if self._market is None or not positions:
+            return empty
+        try:
+            closes: Dict[str, Dict[str, float]] = {}
+            for ticker in sorted({p.ticker for p in positions}):
+                bars = await self._market.get_ohlcv(ticker, days=days)
+                closes[ticker] = {b["timestamp"][:10]: b["close"] for b in bars}
+        except MarketDataError as exc:
+            logger.warning("No price history: %s", exc)
+            return empty
         dates = sorted(set.intersection(*(set(c) for c in closes.values())))
-        return [
-            {
-                "timestamp": d,
-                "value": round(
-                    cash + sum(p.quantity * closes[p.ticker][d] for p in positions), 2
-                ),
-            }
+        curve = [
+            account.cash + sum(p.quantity * closes[p.ticker][d] for p in positions)
             for d in dates
         ]
+        benchmark = None
+        try:
+            bench_bars = await self._market.get_ohlcv(BENCHMARK_TICKER, days=days)
+            bench = {b["timestamp"][:10]: b["close"] for b in bench_bars}
+            if all(d in bench for d in dates):
+                benchmark = [bench[d] for d in dates]
+        except MarketDataError as exc:
+            logger.warning("No benchmark history: %s", exc)
+        return {
+            **empty,
+            "dates": dates,
+            "curve": curve,
+            "benchmark": benchmark,
+            "closes": {t: [c[d] for d in dates] for t, c in closes.items()},
+        }
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -283,57 +321,4 @@ class PortfolioService:
             "sharpeContrib": p.sharpe_contrib,
             "var95": p.var_95,
             "timestamp": p.opened_at.isoformat() if p.opened_at else None,
-        }
-
-    @staticmethod
-    def _compute_metrics(equity_curve: List[Dict[str, Any]]) -> Dict[str, Any]:
-        """Compute risk-adjusted performance metrics from the equity curve."""
-        values = [p["value"] for p in equity_curve]
-        if len(values) < 2:
-            return {}
-
-        returns = [
-            (values[i] - values[i - 1]) / values[i - 1] for i in range(1, len(values))
-        ]
-        n = len(returns)
-        mean_r = sum(returns) / n
-        variance = sum((r - mean_r) ** 2 for r in returns) / max(n - 1, 1)
-        std_r = math.sqrt(variance) if variance > 0 else 1e-9
-
-        # Annualised figures
-        ann_return = mean_r * 252
-        ann_vol = std_r * math.sqrt(252)
-        sharpe = (ann_return - 0.05) / ann_vol if ann_vol else 0.0
-
-        # Max drawdown
-        peak = values[0]
-        max_dd = 0.0
-        for v in values:
-            if v > peak:
-                peak = v
-            dd = (v - peak) / peak
-            if dd < max_dd:
-                max_dd = dd
-
-        # Downside deviation for Sortino
-        downside = [r for r in returns if r < 0]
-        down_std = (
-            math.sqrt(sum(r**2 for r in downside) / max(len(downside), 1))
-            * math.sqrt(252)
-            if downside
-            else 1e-9
-        )
-        sortino = (ann_return - 0.05) / down_std
-
-        win_rate = len([r for r in returns if r > 0]) / n
-
-        return {
-            "sharpeRatio": round(sharpe, 4),
-            "sortinoRatio": round(sortino, 4),
-            "maxDrawdown": round(max_dd, 4),
-            "annualisedReturn": round(ann_return, 4),
-            "volatility": round(ann_vol, 4),
-            "alpha": round(ann_return - 0.08 * 0.88, 4),  # simplified CAPM alpha
-            "beta": 0.88,
-            "winRate": round(win_rate, 4),
         }

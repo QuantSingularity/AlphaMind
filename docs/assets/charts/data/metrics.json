@@ -14,7 +14,7 @@
       "totalReturn": 0.980847,
       "annualisedReturn": 0.14724,
       "annualisedVolatility": 0.171042,
-      "sharpeRatio": 0.888635,
+      "sharpeRatio": 0.888281,
       "maxDrawdown": 0.244964,
       "completedTrades": 0,
       "openPositionAtEnd": true
@@ -30,7 +30,7 @@
       "totalReturn": 0.38062,
       "annualisedReturn": 0.066962,
       "annualisedVolatility": 0.10858,
-      "sharpeRatio": 0.6513,
+      "sharpeRatio": 0.651041,
       "maxDrawdown": 0.226578,
       "completedTrades": 15,
       "openPositionAtEnd": true
@@ -46,7 +46,7 @@
       "totalReturn": 0.183465,
       "annualisedReturn": 0.03443,
       "annualisedVolatility": 0.12782,
-      "sharpeRatio": 0.328556,
+      "sharpeRatio": 0.328425,
       "maxDrawdown": 0.181155,
       "completedTrades": 26,
       "openPositionAtEnd": false

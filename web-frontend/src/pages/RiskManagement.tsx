@@ -33,6 +33,11 @@ const heatColor = (v: number) => {
   return "bg-pos-soft text-pos";
 };
 
+/** A measured value, or "N/A" when the backend could not measure it. */
+function fmt(v: number | null | undefined, f: (n: number) => string): string {
+  return v == null ? "N/A" : f(v);
+}
+
 export const RiskManagement: React.FC = () => {
   const [activeTab, setActiveTab] = useState<
     "overview" | "stress" | "correlation"
@@ -104,42 +109,48 @@ export const RiskManagement: React.FC = () => {
             {[
               {
                 label: "1-Day VaR (95%)",
-                value: `${metrics.var.toFixed(2)}%`,
+                value: fmt(metrics.var, (v) => `${v.toFixed(2)}%`),
                 desc: "of NAV",
               },
               {
                 label: "CVaR (95%)",
-                value: `${metrics.cvar.toFixed(2)}%`,
+                value: fmt(metrics.cvar, (v) => `${v.toFixed(2)}%`),
                 desc: "of NAV",
               },
               {
                 label: "Sharpe Ratio",
-                value: metrics.sharpeRatio.toFixed(2),
+                value: fmt(metrics.sharpeRatio, (v) => v.toFixed(2)),
                 desc: "annualised",
               },
               {
                 label: "Sortino Ratio",
-                value: metrics.sortinoRatio.toFixed(2),
+                value: fmt(metrics.sortinoRatio, (v) => v.toFixed(2)),
                 desc: "annualised",
               },
               {
                 label: "Max Drawdown",
-                value: `${(metrics.maxDrawdown * 100).toFixed(1)}%`,
-                desc: "historical",
+                value: fmt(
+                  metrics.maxDrawdown,
+                  (v) => `-${(v * 100).toFixed(1)}%`,
+                ),
+                desc: "past year",
               },
               {
                 label: "Portfolio Beta",
-                value: metrics.beta.toFixed(2),
-                desc: "vs S&P 500",
+                value: fmt(metrics.beta, (v) => v.toFixed(2)),
+                desc: "vs SPY",
               },
               {
                 label: "Correlation",
-                value: metrics.correlation.toFixed(2),
+                value: fmt(metrics.correlation, (v) => v.toFixed(2)),
                 desc: "avg cross-asset",
               },
               {
                 label: "Annualised Vol",
-                value: `${(metrics.volatility * 100).toFixed(1)}%`,
+                value: fmt(
+                  metrics.volatility,
+                  (v) => `${(v * 100).toFixed(1)}%`,
+                ),
                 desc: "realised",
               },
             ].map((m) => (

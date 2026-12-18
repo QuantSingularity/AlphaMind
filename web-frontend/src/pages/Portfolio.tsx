@@ -165,7 +165,10 @@ export const Portfolio: React.FC = () => {
             { label: "Sharpe Ratio", value: metrics.sharpeRatio?.toFixed(2) },
             {
               label: "Max Drawdown",
-              value: `${(metrics.maxDrawdown * 100).toFixed(1)}%`,
+              value:
+                metrics.maxDrawdown == null
+                  ? "N/A"
+                  : `-${(metrics.maxDrawdown * 100).toFixed(1)}%`,
             },
             {
               label: "Ann. Return",

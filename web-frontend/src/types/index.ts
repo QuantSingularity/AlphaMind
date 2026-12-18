@@ -124,15 +124,16 @@ export interface AssetAllocation {
   percentage: number;
 }
 
+/** Measured from a year of daily closes; null when not measurable. */
 export interface RiskMetrics {
-  var: number; // Value at Risk
-  cvar: number; // Conditional Value at Risk
-  sharpeRatio: number;
-  sortinoRatio: number;
-  maxDrawdown: number;
-  beta: number;
-  correlation: number;
-  volatility: number;
+  var: number | null; // historical 1-day 95% VaR, % of portfolio value
+  cvar: number | null; // average loss beyond VaR, % of portfolio value
+  sharpeRatio: number | null;
+  sortinoRatio: number | null;
+  maxDrawdown: number | null; // positive fraction
+  beta: number | null; // vs SPY
+  correlation: number | null;
+  volatility: number | null;
 }
 
 export interface BacktestResult {

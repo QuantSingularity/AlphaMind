@@ -66,16 +66,17 @@ export default function RiskScreen() {
   }, [load]);
 
   // Backend RiskMetrics: var (percent of NAV), beta, volatility (fraction),
-  // maxDrawdown (fraction). Format each to its real unit.
+  // maxDrawdown (positive fraction). null means not measured: shown as N/A.
   const metricCards = [
     {
       label: "Value at Risk (95%)",
-      value: metrics?.var != null ? `${Number(metrics.var).toFixed(2)}%` : "-",
+      value:
+        metrics?.var != null ? `${Number(metrics.var).toFixed(2)}%` : "N/A",
       tone: "warning",
     },
     {
       label: "Portfolio Beta",
-      value: metrics?.beta != null ? Number(metrics.beta).toFixed(2) : "-",
+      value: metrics?.beta != null ? Number(metrics.beta).toFixed(2) : "N/A",
       tone: "neutral",
     },
     {
@@ -83,15 +84,15 @@ export default function RiskScreen() {
       value:
         metrics?.volatility != null
           ? `${(Number(metrics.volatility) * 100).toFixed(1)}%`
-          : "-",
+          : "N/A",
       tone: "neutral",
     },
     {
       label: "Max Drawdown",
       value:
         metrics?.maxDrawdown != null
-          ? `${(Number(metrics.maxDrawdown) * 100).toFixed(1)}%`
-          : "-",
+          ? `-${(Number(metrics.maxDrawdown) * 100).toFixed(1)}%`
+          : "N/A",
       tone: "negative",
     },
   ];

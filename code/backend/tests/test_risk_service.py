@@ -1,126 +1,98 @@
-"""Tests for RiskService - VaR, stress scenarios, correlation, radar."""
+"""Tests for RiskService - measured from a year of (synthetic, in tests)
+daily closes with the shared formulas (Task 7)."""
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
+from app.services import metrics
+from app.services.market_data_service import MarketDataService
+from app.services.portfolio_service import PortfolioService
 from app.services.risk_service import RiskService
 from tests.conftest import seed_positions
+
+KEYS = {
+    "var",
+    "cvar",
+    "sharpeRatio",
+    "sortinoRatio",
+    "maxDrawdown",
+    "beta",
+    "correlation",
+    "volatility",
+}
+
+
+def market() -> MarketDataService:
+    return MarketDataService(mode="synthetic")
 
 
 @pytest.mark.asyncio
 class TestRiskService:
-    async def test_get_risk_metrics_with_positions(self, db_session):
+    async def test_metrics_are_measured_from_holdings_history(self, db_session):
         await seed_positions(db_session)
-        svc = RiskService(db_session)
-        metrics = await svc.get_risk_metrics()
+        m = await RiskService(db_session, market=market()).get_risk_metrics()
+        assert set(m) == KEYS
+        assert all(v is not None for v in m.values())
+        assert m["cvar"] >= m["var"] > 0
+        assert m["maxDrawdown"] >= 0
+        assert m["volatility"] > 0
+        assert -1 <= m["correlation"] <= 1
 
-        required_keys = {
-            "var",
-            "cvar",
-            "sharpeRatio",
-            "sortinoRatio",
-            "maxDrawdown",
-            "beta",
-            "correlation",
-            "volatility",
+    async def test_risk_matches_portfolio_1y_metrics(self, db_session):
+        """Same curve, same formulas: the two pages must agree."""
+        await seed_positions(db_session)
+        mk = market()
+        risk = await RiskService(db_session, market=mk).get_risk_metrics()
+        perf = await PortfolioService(db_session, market=mk).get_performance("1Y")
+        for key in ("sharpeRatio", "sortinoRatio", "maxDrawdown", "volatility", "beta"):
+            assert risk[key] == perf["metrics"][key], key
+        assert risk["var"] == pytest.approx(perf["metrics"]["var95"] * 100, abs=1e-3)
+
+    async def test_var_matches_the_formula_on_the_curve(self, db_session):
+        await seed_positions(db_session)
+        mk = market()
+        h = await PortfolioService(db_session, market=mk).holdings_history(
+            "port-001", 365
+        )
+        r = metrics.daily_returns(h["curve"])
+        expected = -np.quantile(r, 0.05) * 100
+        m = await RiskService(db_session, market=mk).get_risk_metrics()
+        assert m["var"] == pytest.approx(expected, abs=1e-3)
+
+    async def test_without_feed_or_positions_nothing_is_invented(self, db_session):
+        assert set((await RiskService(db_session).get_risk_metrics()).values()) == {
+            None
         }
-        assert required_keys == set(metrics.keys())
-
-    async def test_var_is_positive(self, db_session):
         await seed_positions(db_session)
-        svc = RiskService(db_session)
-        metrics = await svc.get_risk_metrics()
-        assert metrics["var"] > 0
-        assert metrics["cvar"] > metrics["var"]  # CVaR > VaR always
+        assert set((await RiskService(db_session).get_risk_metrics()).values()) == {
+            None
+        }
 
-    async def test_beta_is_weighted_average(self, db_session):
+    async def test_stress_scenarios_apply_shock_to_holdings(self, db_session):
         await seed_positions(db_session)
-        svc = RiskService(db_session)
-        metrics = await svc.get_risk_metrics()
-        # AAPL(1.21), MSFT(0.92), TSLA(1.89) - weighted; should be > 0 and reasonable
-        assert 0.5 < metrics["beta"] < 2.5
-
-    async def test_volatility_is_annualised(self, db_session):
-        await seed_positions(db_session)
-        svc = RiskService(db_session)
-        metrics = await svc.get_risk_metrics()
-        # Annualised vol for an equity portfolio is typically 10–60 %
-        assert 0.05 < metrics["volatility"] < 1.0
-
-    async def test_max_drawdown_is_non_positive(self, db_session):
-        await seed_positions(db_session)
-        svc = RiskService(db_session)
-        metrics = await svc.get_risk_metrics()
-        assert metrics["maxDrawdown"] <= 0.0
-
-    async def test_empty_portfolio_returns_zero_metrics(self, db_session):
-        svc = RiskService(db_session)
-        metrics = await svc.get_risk_metrics()
-        assert metrics["var"] == 0.0
-        assert metrics["volatility"] == 0.0
-
-    async def test_stress_scenarios_count(self, db_session):
-        await seed_positions(db_session)
-        svc = RiskService(db_session)
-        scenarios = await svc.get_stress_scenarios()
-        assert len(scenarios) == 6  # matches _STRESS_SCENARIOS
-
-    async def test_stress_scenarios_pnl_is_negative(self, db_session):
-        await seed_positions(db_session)
-        svc = RiskService(db_session)
-        scenarios = await svc.get_stress_scenarios()
-        for scenario in scenarios:
-            assert scenario["pnl"] < 0, f"{scenario['name']} should have negative PnL"
-            assert scenario["portfolioImpact"] < 0
-
-    async def test_stress_scenario_structure(self, db_session):
-        await seed_positions(db_session)
-        svc = RiskService(db_session)
-        scenarios = await svc.get_stress_scenarios()
-        required_keys = {"name", "pnl", "duration", "recovery", "portfolioImpact"}
-        for s in scenarios:
-            assert required_keys == set(s.keys())
-
-    async def test_stress_pnl_scaled_by_nav(self, db_session):
-        await seed_positions(db_session)
-        svc = RiskService(db_session)
-        scenarios = await svc.get_stress_scenarios()
-        # All positions: AAPL 100*175.5 + MSFT 50*338 + TSLA 30*742
-        nav = 100.0 * 175.5 + 50.0 * 338.0 + 30.0 * 742.0
+        scenarios = await RiskService(db_session).get_stress_scenarios()
+        assert len(scenarios) == 6
+        nav = 100 * 175.5 + 50 * 338.0 + 30 * 742.0
         covid = next(s for s in scenarios if "COVID" in s["name"])
-        assert covid["pnl"] == pytest.approx(nav * -0.339, rel=1e-3)
+        assert covid["pnl"] == pytest.approx(nav * -0.339, abs=0.01)
 
-    async def test_correlation_matrix_shape(self, db_session):
+    async def test_correlation_matrix_from_returns(self, db_session):
         await seed_positions(db_session)
-        svc = RiskService(db_session)
-        matrix = await svc.get_correlation_matrix()
-        tickers = {"AAPL", "MSFT", "TSLA"}
-        assert len(matrix) == 3
+        matrix = await RiskService(db_session, market=market()).get_correlation_matrix()
+        assert [row["asset"] for row in matrix] == ["AAPL", "MSFT", "TSLA"]
         for row in matrix:
-            assert row["asset"] in tickers
-            assert row[row["asset"]] == 1.0  # diagonal is 1
+            assert row[row["asset"]] == pytest.approx(1.0)
+            assert all(-1 <= row[t] <= 1 for t in ("AAPL", "MSFT", "TSLA"))
+        assert matrix[0]["MSFT"] == matrix[1]["AAPL"]
 
-    async def test_correlation_values_in_range(self, db_session):
+    async def test_correlation_matrix_empty_without_history(self, db_session):
         await seed_positions(db_session)
-        svc = RiskService(db_session)
-        matrix = await svc.get_correlation_matrix()
-        for row in matrix:
-            for key, val in row.items():
-                if key != "asset":
-                    assert -1.0 <= val <= 1.0
+        assert await RiskService(db_session).get_correlation_matrix() == []
 
-    async def test_risk_radar_has_six_metrics(self, db_session):
+    async def test_risk_radar(self, db_session):
         await seed_positions(db_session)
-        svc = RiskService(db_session)
-        radar = await svc.get_risk_radar()
+        radar = await RiskService(db_session, market=market()).get_risk_radar()
         assert len(radar) == 6
-        metric_names = {r["metric"] for r in radar}
-        assert "Market Risk" in metric_names
-        assert "Concentration" in metric_names
-
-    async def test_risk_radar_values_in_range(self, db_session):
-        await seed_positions(db_session)
-        svc = RiskService(db_session)
-        radar = await svc.get_risk_radar()
-        for entry in radar:
-            assert 0 <= entry["value"] <= 100
+        for item in radar:
+            assert item["value"] is None or 0 <= item["value"] <= 100

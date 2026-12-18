@@ -99,7 +99,9 @@ class TestRLAgentBacktest:
         assert _RESULT_KEYS.issubset(result.keys())
         assert result["algorithm"] == "ddpg"
         assert result["final_capital"] > 0
-        assert result["total_trades"] >= 0
+        # Continuous rebalancing has no round trips to count (Task 7).
+        assert result["total_trades"] is None
+        assert result["win_rate"] is None
 
     def test_unknown_algorithm_falls_back_to_ddpg(self, monkeypatch) -> None:
         import builtins
@@ -330,3 +332,42 @@ class TestRuleBasedOnSuppliedPrices:
             run_rule_based_on_prices(
                 "momentum", {}, pd.DataFrame({"open": [1.0, 2.0]}), 1_000.0
             )
+
+
+class TestTask7Consistency:
+    """Trade counts are round trips; the engine honours both date bounds."""
+
+    def test_total_trades_counts_round_trips_not_days(self) -> None:
+        import numpy as np
+        import pandas as pd
+        from app.services.backtest_runner import run_rule_based_on_prices
+
+        idx = pd.bdate_range("2023-01-02", periods=120)
+        close = 100 + 10 * np.sin(np.arange(120) / 6)
+        prices = pd.DataFrame(
+            {"open": close, "high": close, "low": close, "close": close, "volume": 1e6},
+            index=idx,
+        )
+        out = run_rule_based_on_prices(
+            "mean_reversion", {"lookback": 10, "z_threshold": 1.0}, prices, 10_000.0
+        )
+        stats = out["stats"]
+        assert stats["totalTrades"] == out["completedTrades"]
+        assert stats["totalTrades"] < len(idx) / 2
+        sells = [t for t in out["trades"] if t["side"] == "sell"]
+        assert len(sells) == out["completedTrades"]
+        if stats["totalTrades"]:
+            assert 0 <= stats["winRate"] <= 1
+
+    def test_engine_keeps_start_date_when_end_date_given(self) -> None:
+        import pandas as pd
+        from backend.market_data.backtesting import BacktestEngine
+
+        idx = pd.bdate_range("2023-01-02", periods=60)
+        df = pd.DataFrame({"close": range(60)}, index=idx)
+        engine = BacktestEngine(
+            {"X": df}, initial_cash=1000, start_date="2023-02-01", end_date="2023-02-28"
+        )
+        engine._prepare_data("2023-02-01", "2023-02-28")
+        assert engine.dates[0] >= pd.Timestamp("2023-02-01")
+        assert engine.dates[-1] <= pd.Timestamp("2023-02-28")

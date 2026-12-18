@@ -182,10 +182,10 @@ class StrategyService:
         backtest_id: str,
         final_capital: float,
         total_return: float,
-        sharpe_ratio: float,
+        sharpe_ratio: float | None,
         max_drawdown: float,
-        total_trades: int,
-        win_rate: float,
+        total_trades: int | None,
+        win_rate: float | None,
     ) -> Dict[str, Any] | None:
         """Mark a backtest as completed with its results."""
         updated = await self._backtest_repo.update(

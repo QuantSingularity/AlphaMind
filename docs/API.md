@@ -106,23 +106,35 @@ GET /api/v1/strategies/{id}/equity-curve
 
 ```text
 GET /api/v1/risk/metrics
-→ {
-    "var": number,           // value at risk (% of NAV)
-    "cvar": number,
+→ {                          // every field: number | null (null = not measurable)
+    "var": number,           // historical 1-day 95% VaR, % of portfolio value
+    "cvar": number,          // average loss beyond VaR, % of portfolio value
     "sharpeRatio": number,
     "sortinoRatio": number,
-    "maxDrawdown": number,   // fraction
-    "beta": number,
-    "correlation": number,
-    "volatility": number     // fraction
+    "maxDrawdown": number,   // positive fraction
+    "beta": number,          // vs SPY
+    "correlation": number,   // value-weighted average pairwise correlation
+    "volatility": number     // annualised fraction
   }
 
 GET /api/v1/risk/stress-scenarios
 → [ { "name", "pnl", "duration", "recovery", "portfolioImpact" } ]
 
 GET /api/v1/risk/radar
-→ [ { "metric": string, "value": number } ]
+→ [ { "metric": string, "value": number | null } ]
 ```
+
+Risk figures are measured from a year of daily closes of the current holdings (plus cash), the same curve as `GET /api/v1/portfolio/performance?timeframe=1Y`, so both endpoints report the same Sharpe, Sortino, drawdown, volatility and beta.
+
+### Metric definitions
+
+All services use `code/backend/app/services/metrics.py`:
+
+- 252 trading days a year; risk-free rate 0%; sample standard deviation.
+- Sortino uses the downside deviation over all days; VaR and CVaR are historical, one-day, 95%.
+- Max drawdown is a positive fraction everywhere.
+- Backtest `totalTrades`, `winRate`, `profitFactor`, `avgWin` and `avgLoss` are over completed round trips, after costs.
+- A value that cannot be measured is `null`, never a stand-in default.
 
 ## Backtest - `/api/v1/backtest`
 

@@ -17,14 +17,18 @@ router = APIRouter()
 
 
 class RiskMetrics(BaseModel):
-    var: float
-    cvar: float
-    sharpeRatio: float
-    sortinoRatio: float
-    maxDrawdown: float
-    beta: float
-    correlation: float
-    volatility: float
+    """Measured from a year of daily closes; None when not measurable.
+    var and cvar: historical one-day 95%, percent of portfolio value.
+    maxDrawdown: positive fraction. Formulas: app/services/metrics.py."""
+
+    var: Optional[float] = None
+    cvar: Optional[float] = None
+    sharpeRatio: Optional[float] = None
+    sortinoRatio: Optional[float] = None
+    maxDrawdown: Optional[float] = None
+    beta: Optional[float] = None
+    correlation: Optional[float] = None
+    volatility: Optional[float] = None
 
 
 class StressScenario(BaseModel):
