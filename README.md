@@ -8,7 +8,7 @@
 AlphaMind is a full-stack quantitative trading platform: a FastAPI backend serving portfolio, strategy, risk, backtest, market-data, trading, research, and alternative-data APIs, a React web dashboard, and a React Native (Expo) mobile app that share one "Quant Terminal" design language. Alongside the application sits a research library of machine-learning and quantitative modules: forecasting transformers, reinforcement-learning agents, generative models, Bayesian risk, and execution analytics.
 
 <div align="center">
-  <img src="docs/images/homepage.bmp" alt="AlphaMind HomePage" width="100%">
+  <img src="docs/images/homepage.webp" alt="AlphaMind home page" width="100%">
 </div>
 
 ## Table of Contents
@@ -259,9 +259,9 @@ Each strategy's value divided by the benchmark's, minus one. Below 0% means behi
 
 ### Portfolio allocation
 
-<img src="docs/assets/charts/portfolio-allocation.svg" alt="Seeded demo portfolio allocation by ticker, computed three ways: the stored weight field, seed prices, and Yahoo closes on 2025-12-31. The three disagree; GOOGL is 52% by seed prices but 8% at real prices." width="100%">
+<img src="docs/assets/charts/portfolio-allocation.svg" alt="Seeded demo portfolio allocation by ticker, computed three ways: the stored weight field, seed prices, and Yahoo closes on 2025-12-31. Seed prices and real closes agree (GOOGL 52% and 57%); the stored weight field (GOOGL 19%) does not." width="100%">
 
-The **seeded demo portfolio** from `code/backend/app/main.py`, not a real account. The stored `weight` field, the seed's own prices (GOOGL is pre-split) and real closes give three different allocations, which Task 4 resolves.
+The **seeded demo portfolio** from `code/backend/app/main.py`, not a real account. The seed's prices are split-adjusted (GOOGL 20:1 and TSLA 3:1, both 2022), so allocation by seed prices and by real closes now agree; the stored `weight` field is an old seeded label that disagrees, and the app computes weights from prices instead (Task 4).
 
 ### Portfolio drawdown
 
@@ -406,17 +406,19 @@ Taken from the app's OpenAPI schema. Every data endpoint needs `Authorization: B
 | GET    | `/api/v1/market-data/status`                      | Active data provider and its health           | Bearer token   |
 | GET    | `/api/v1/market-data/quotes`                      | Quotes for the tracked tickers                | Bearer token   |
 | GET    | `/api/v1/market-data/batch-quotes`                | Quotes for chosen tickers                     | Bearer token   |
-| GET    | `/api/v1/market-data/quote/{ticker}`              | One quote (alias: `quotes/{ticker}`)          | Bearer token   |
-| GET    | `/api/v1/market-data/history/{ticker}`            | Price history (alias: `historical/{ticker}`)  | Bearer token   |
+| GET    | `/api/v1/market-data/quote/{ticker}`              | One quote                                     | Bearer token   |
+| GET    | `/api/v1/market-data/history/{ticker}`            | Price history                                 | Bearer token   |
+| GET    | `/api/v1/market-data/historical/{ticker}`         | Same as `history/{ticker}`                    | Bearer token   |
+| GET    | `/api/v1/market-data/quotes/{ticker}`             | Same as `quote/{ticker}`                      | Bearer token   |
 | GET    | `/api/v1/trading/orders`                          | List orders                                   | Bearer token   |
 | POST   | `/api/v1/trading/orders`                          | Place a simulated order                       | Bearer token   |
 | GET    | `/api/v1/trading/orders/{order_id}`               | One order                                     | Bearer token   |
 | DELETE | `/api/v1/trading/orders/{order_id}`               | Cancel a pending order                        | Bearer token   |
-| GET    | `/api/v1/research/papers`                         | List research papers                          | Bearer token   |
-| GET    | `/api/v1/research/papers/{paper_id}`              | One paper                                     | Bearer token   |
-| GET    | `/api/v1/alternative-data/sources`                | List alternative-data sources                 | Bearer token   |
-| GET    | `/api/v1/alternative-data/sources/{source_id}`    | One source                                    | Bearer token   |
-| GET    | `/api/v1/alternative-data/{source_id}`            | A source's data                               | Bearer token   |
+| GET    | `/api/v1/research/papers`                         | Published papers behind the code              | None (public)  |
+| GET    | `/api/v1/research/papers/{paper_id}`              | One paper                                     | None (public)  |
+| GET    | `/api/v1/alternative-data/sources`                | Alternative-data modules and their status     | Bearer token   |
+| GET    | `/api/v1/alternative-data/sources/{source_id}`    | One module                                    | Bearer token   |
+| GET    | `/api/v1/alternative-data/{source_id}`            | A source's records (empty: none connected)    | Bearer token   |
 
 </details>
 
@@ -433,11 +435,11 @@ Run each command from the directory shown. All four suites run in CI, and the ba
 
 ### Test baseline
 
-Measured locally on 2026-12-18 (Python 3.12.3, Node 26.15) with the full `requirements.txt` installed, including PyTorch 2.16 (CPU), TensorFlow 2.16.2, Keras 3.15, Gymnasium, Stable-Baselines3 and yfinance 0.2.66. Updated after Task 8. The backend suite runs offline: `conftest.py` sets `MARKET_DATA_SOURCE=synthetic`, and the Yahoo Finance code path is tested against a fake provider.
+Measured locally on 2026-12-18 (Python 3.12.3, Node 26.15) with the full `requirements.txt` installed, including PyTorch 2.16 (CPU), TensorFlow 2.16.2, Keras 3.15, Gymnasium, Stable-Baselines3 and yfinance 0.2.66. Updated after the UI and inspection pass. The backend suite runs offline: `conftest.py` sets `MARKET_DATA_SOURCE=synthetic`, and the Yahoo Finance code path is tested against a fake provider.
 
 | Suite     | Total | Passed | Failed | Skipped | Notes                                                          |
 | :-------- | ----: | -----: | -----: | ------: | :------------------------------------------------------------- |
-| Backend   |   506 |    505 |      0 |       1 | Without the ML libraries, 11 tests fail or cannot be collected |
+| Backend   |   510 |    509 |      0 |       1 | Without the ML libraries, 11 tests fail or cannot be collected |
 | AI models |   154 |    154 |      0 |       0 |                                                                |
 | Web       |    35 |     35 |      0 |       0 |                                                                |
 | Mobile    |   137 |    137 |      0 |       0 | Run `npm ci` first                                             |
@@ -501,11 +503,32 @@ Found during Tasks 1–8 and not done, because they need a design decision, an o
 - **Reproducible model results.** `rl_agent` and `ml_alpha` run on real prices in the app, but their training is random, so they stay out of the README table, which `--check` must reproduce exactly.
 - **Counterparty risk.** Not applicable to a paper portfolio with no broker; returned as null and not drawn.
 - **Alternative data feeds.** Satellite, SEC and social modules are research code; no live provider is connected (these need provider accounts and keys).
-- **App restyle.** A light-theme restyle of the web app was raised during Task 2 and not started.
+- **App restyle.** A light-theme restyle of the web app was raised during Task 2. The UI pass below fixed contrast, shadows, type and motion; a full redesign was not done.
+- **Auth tokens in localStorage.** The web app keeps its JWT in `localStorage`, readable by any script that runs on the page. Moving it to an HttpOnly, Secure, SameSite cookie needs cookie-based auth in the API plus CSRF protection, and changes the mobile client too.
+- **nginx configs not run.** The new security headers in `web-frontend/nginx.conf` and `infrastructure/docker/nginx.frontend.conf` were not checked with `nginx -t`: no nginx binary or image was available locally.
+- **Profile editing and notifications.** There is no API to change a display name, and no notification service; Settings says so instead of offering controls that save nothing.
+- **Walk-forward backtests and adjustable costs.** Backtests are one pass over the chosen dates with fixed costs (0.1% commission, 1 bp slippage); the form no longer offers cost fields the engine ignored.
 
 ## Development Log
 
 Changes made on the `shassani` branch, one task at a time, newest first.
+
+### UI pass and inspection fixes (2026-12-18)
+
+- **Logo and dark panels fixed.** On the sign-in and sign-up pages, "Alpha" in the logo was dark text on the always-dark brand panel in light mode, so it disappeared. Always-dark areas (that panel, the home page's code block and call to action) now use an `am-dark-scope` class that applies the dark theme's colours in either theme, so the text, logo and grid inside keep their contrast.
+- **Design system.** Layered shadow tokens (`--shadow-xs` to `--shadow-lg`), an ease-out curve, a hover lift for cards, a skeleton loader, staggered card entrances, a 0.97 press scale on buttons, balanced heading wraps, slashed zeros in figures, no sideways scrolling, and every motion turned off under reduced motion. A button that hid its keyboard focus outline now shows it.
+- **Fixed in the UI.** The Strategies modal backdrop was solid black (`bg-opacity-*` was removed in Tailwind v4). White text on the dark-mode green button had a contrast of about 1.9:1. The stress chart coloured each loss a different hue, green included; it now uses one colour. Empty percentages showed "0.00%"; they show N/A.
+- **Research library.** It listed four made-up "AlphaMind Research" papers and needed sign-in, so the public Research page said it could not load. It now lists seven published papers the code is based on (DDPG, PPO, the Transformer, Jegadeesh and Titman momentum, Hawkes processes, the Sharpe and Sortino ratios), each with a link and the repository file that uses it. Citations were checked against arXiv and OpenAlex. The endpoint is public.
+- **Alternative data.** The sources reported invented counts (15.5 million data points), "active" status and latencies. They now report `not_connected`, with no counts, update time or latency, what each needs to go live and the module's file; the records endpoint returns an empty list.
+- **Stress tests.** Fixed drawdowns were applied one for one (2022 was given as −19.5%; SPY fell 24.5%), with invented recovery labels, and a made-up "+3σ" shock. Now: documented S&P 500 falls with their dates, scaled by the portfolio's measured beta, plus a one-day three-sigma move from measured volatility. Recovery is not modelled and not shown. The mobile Risk screen no longer shows its own made-up fallback scenarios when offline.
+- **Demo portfolio.** GOOGL and TSLA were seeded at pre-split prices, and the starting capital (100,000) had nothing to do with cost plus cash (156,800.50), so total P&L and value against start disagreed. The seed is split-adjusted and the start is cost plus cash; existing databases are repaired at startup. Windows under a year are no longer annualised: Portfolio shows the window's own return instead.
+- **No fake controls.** Settings had a "Save changes" button that saved nothing and notification toggles that did nothing; the profile is now read-only and notifications are marked not available. The Backtest form's cost fields were ignored by the engine and its subtitle claimed walk-forward testing; both corrected. The strategy "Save & Retrain" button had no handler; it now saves the parameters through the API. The sign-in panel and home page claimed Temporal Fusion Transformers and real-time alternative data, which do not exist; replaced with what the code does.
+- **Labels.** The dashboard chart says it is current holdings at past closes; Trading says paper orders.
+- **Security.** The API sends `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy` and a strict CSP (not on `/docs`, which loads Swagger from a CDN). Both nginx configs send the same CSP; the old one blocked the Google Fonts the page uses. Checked and already in place: negative or zero quantities return 422, a negative limit price returns 400, and 500 errors return no internal detail.
+- **Order matcher with several workers.** Each worker runs its own matcher, so two could fill the same order. A fill now first claims the order with `UPDATE … WHERE status = 'pending'`; only one worker can win.
+- **CI image.** `infrastructure/docker/Dockerfile.backend` now copies `code/ai_models`, which the model strategies import.
+- **Smaller download.** Signed-in pages and the charts load on demand: the main bundle went from 898 kB to 348 kB (from 260 to 112 kB gzipped). The 9.5 MB BMP screenshot in this README is replaced by a current 39 kB WebP, and the page has Open Graph tags with a preview image.
+- **Tests.** Backend 509 passed, 1 skipped; web 35/35; mobile 137/137. New: public research links, alternative data not connected, beta-scaled stress tests, one claim per order, security headers, demo seed repair.
 
 ### Model backtests on real prices, liquidity risk, shared login limit (2026-12-18)
 

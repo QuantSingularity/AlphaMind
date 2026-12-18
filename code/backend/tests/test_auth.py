@@ -162,7 +162,6 @@ PROTECTED = [
     ("GET", "/api/v1/market-data/quotes"),
     ("GET", "/api/v1/trading/orders"),
     ("POST", "/api/v1/trading/orders"),
-    ("GET", "/api/v1/research/papers"),
     ("GET", "/api/v1/alternative-data/sources"),
     ("GET", "/api/portfolio/"),
     ("GET", "/api/strategies/"),
@@ -183,7 +182,12 @@ def test_every_schema_endpoint_outside_auth_and_health_is_protected(real_auth):
     open_paths = {"/health", "/"}
     unprotected = []
     for path, ops in schema["paths"].items():
-        if path in open_paths or path.startswith("/api/auth/"):
+        # The research library is published references, deliberately public.
+        if (
+            path in open_paths
+            or path.startswith("/api/auth/")
+            or path.startswith("/api/v1/research/")
+        ):
             continue
         for method in ops:
             filled = path.replace("{", "").replace("}", "")
@@ -287,3 +291,20 @@ def test_logout_revokes_the_token(real_auth):
     ).json()["token"]
     ok = client.get("/api/v1/portfolio/", headers={"Authorization": f"Bearer {again}"})
     assert ok.status_code == 200
+
+
+def test_research_library_is_public_with_real_links(real_auth):
+    resp = client.get("/api/v1/research/papers")
+    assert resp.status_code == 200
+    papers = resp.json()
+    assert papers and all(p["url"].startswith("https://") for p in papers)
+    assert all(p["usedIn"].startswith("code/") for p in papers)
+
+
+def test_api_sends_security_headers():
+    resp = client.get("/health")
+    assert resp.headers["x-frame-options"] == "DENY"
+    assert resp.headers["x-content-type-options"] == "nosniff"
+    assert "frame-ancestors 'none'" in resp.headers["content-security-policy"]
+    # Swagger UI loads from a CDN, so /docs has no CSP.
+    assert "content-security-policy" not in client.get("/docs").headers

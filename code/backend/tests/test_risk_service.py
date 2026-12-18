@@ -71,11 +71,23 @@ class TestRiskService:
 
     async def test_stress_scenarios_apply_shock_to_holdings(self, db_session):
         await seed_positions(db_session)
+        # No price feed: beta is not measured, so falls apply one for one.
         scenarios = await RiskService(db_session).get_stress_scenarios()
-        assert len(scenarios) == 6
-        nav = 100 * 175.5 + 50 * 338.0 + 30 * 742.0
+        assert len(scenarios) == 5
+        holdings = 100 * 175.5 + 50 * 338.0 + 30 * 742.0
         covid = next(s for s in scenarios if "COVID" in s["name"])
-        assert covid["pnl"] == pytest.approx(nav * -0.339, abs=0.01)
+        assert covid["pnl"] == pytest.approx(holdings * -0.339, abs=0.01)
+        assert covid["basis"].startswith("Beta not measured")
+        assert covid["recovery"] is None
+
+    async def test_stress_scenarios_scale_by_measured_beta(self, db_session):
+        await seed_positions(db_session)
+        svc = RiskService(db_session, market=market())
+        beta = (await svc.get_risk_metrics())["beta"]
+        scenarios = await svc.get_stress_scenarios()
+        covid = next(s for s in scenarios if "COVID" in s["name"])
+        assert covid["holdingsImpact"] == pytest.approx(-33.9 * beta, abs=0.1)
+        assert any(s["name"] == "Three-sigma down day" for s in scenarios)
 
     async def test_correlation_matrix_from_returns(self, db_session):
         await seed_positions(db_session)

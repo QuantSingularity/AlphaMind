@@ -42,8 +42,8 @@ class BacktestRequest(BaseModel):
     endDate: str
     initialCapital: float
     benchmark: str = "SPY"
-    transactionCost: float = 0.0005
-    slippage: float = 0.0002
+    # Costs are fixed in the engine (0.1% commission, 1 bp slippage); any
+    # transactionCost / slippage sent by older clients is ignored.
 
 
 class TradeRecord(BaseModel):

@@ -267,6 +267,19 @@ class TestFillsMoveCashAndPositions:
         assert (await svc.get_order(order["id"], account.id))["status"] == "rejected"
         assert account.cash == 1_000.0
 
+    async def test_an_order_can_be_claimed_only_once(self, db_session):
+        """Two matchers (one per worker) must not both fill one order."""
+        account = await new_account(db_session)
+        market = FakeMarket(AAPL=200.0)
+        svc = TradingService(db_session, market=market)
+        order = await svc.create_order("AAPL", "BUY", 1, "LIMIT", 150.0, account.id)
+        row = (await svc._repo.get_pending(account.id))[0]
+        assert row.id == order["id"]
+        assert await svc._claim(row) is True
+        assert await svc._claim(row) is False  # the second worker loses
+        market.prices["AAPL"] = 149.0
+        assert await svc.process_pending(account.id) == 0  # no longer pending
+
     async def test_limit_and_stop_orders_need_a_price(self, db_session):
         svc = TradingService(db_session)
         for order_type in ("LIMIT", "STOP"):

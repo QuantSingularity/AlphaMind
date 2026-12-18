@@ -18,6 +18,7 @@ import {
   useStrategies,
   useActivateStrategy,
   useDeactivateStrategy,
+  useUpdateStrategy,
 } from "../hooks/useStrategies";
 import { useStrategyEquityCurve } from "../hooks/useStrategies";
 import { useChartPalette, chartTooltipStyle } from "../hooks/useChartPalette";
@@ -56,6 +57,30 @@ const StrategyDetail: React.FC<{
     "equity",
   );
   const [paramEdits, setParamEdits] = useState<Record<string, string>>({});
+  const updateStrategy = useUpdateStrategy();
+  const hasEdits = Object.keys(paramEdits).length > 0;
+
+  // Keep each value's type: numbers stay numbers, true/false stay booleans.
+  const saveParams = () => {
+    const parameters: Strategy["parameters"] = { ...strategy.parameters };
+    for (const [key, raw] of Object.entries(paramEdits)) {
+      const old = strategy.parameters[key];
+      if (typeof old === "number" && raw.trim() !== "" && !isNaN(Number(raw))) {
+        parameters[key] = Number(raw);
+      } else if (typeof old === "boolean") {
+        parameters[key] = raw.trim().toLowerCase() === "true";
+      } else {
+        parameters[key] = raw;
+      }
+    }
+    updateStrategy.mutate(
+      {
+        id: strategy.id,
+        strategy: { parameters },
+      },
+      { onSuccess: () => setParamEdits({}) },
+    );
+  };
   const { data: curveData } = useStrategyEquityCurve(strategy.id);
   const palette = useChartPalette();
 
@@ -66,7 +91,7 @@ const StrategyDetail: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-60 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
@@ -139,7 +164,7 @@ const StrategyDetail: React.FC<{
                   {
                     label: "Alpha",
                     value: pctOrNA(strategy.performance.alpha),
-                    color: "text-purple-700",
+                    color: "text-brand",
                   },
                 ].map((m) => (
                   <div
@@ -275,7 +300,8 @@ const StrategyDetail: React.FC<{
           {detailTab === "params" && (
             <div>
               <p className="text-xs text-ink-muted mb-4">
-                Edit strategy hyperparameters and save to trigger re-training.
+                Edit the parameters and save. The next backtest uses the saved
+                values; nothing retrains automatically.
               </p>
               <div className="space-y-3">
                 {Object.entries(strategy.parameters).map(([key, value]) => (
@@ -295,7 +321,7 @@ const StrategyDetail: React.FC<{
                           [key]: e.target.value,
                         }))
                       }
-                      className="w-32 text-sm text-right border border-line rounded-md px-2 py-1 focus:outline-none focus:ring-1 focus:ring-brand"
+                      className="am-input w-32 py-1 text-right"
                     />
                   </div>
                 ))}
@@ -307,8 +333,21 @@ const StrategyDetail: React.FC<{
                 >
                   Reset
                 </button>
-                <button className="px-4 py-2 text-sm bg-brand text-white rounded-md hover:bg-brand-strong">
-                  Save & Retrain
+                {updateStrategy.isError && (
+                  <span className="self-center text-xs text-neg">
+                    Could not save the parameters.
+                  </span>
+                )}
+                {updateStrategy.isSuccess && !hasEdits && (
+                  <span className="self-center text-xs text-pos">Saved</span>
+                )}
+                <button
+                  type="button"
+                  onClick={saveParams}
+                  disabled={!hasEdits || updateStrategy.isPending}
+                  className="am-btn am-btn-primary disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {updateStrategy.isPending ? "Saving…" : "Save parameters"}
                 </button>
               </div>
             </div>
@@ -489,7 +528,7 @@ const StrategyCard: React.FC<{
     [];
 
   return (
-    <div className="am-card overflow-hidden">
+    <div className="am-card am-card-hover overflow-hidden">
       <div className="p-5">
         <div className="flex items-start justify-between mb-2">
           <div>
@@ -563,7 +602,7 @@ const StrategyCard: React.FC<{
           </button>
           <button
             onClick={onToggle}
-            className={`flex-1 py-1.5 text-xs font-medium rounded-md text-white ${strategy.status === "active" ? "bg-neg hover:bg-neg" : "bg-pos hover:bg-pos"}`}
+            className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-colors ${strategy.status === "active" ? "bg-neg-soft text-neg hover:brightness-95" : "bg-pos-soft text-pos hover:brightness-95"}`}
           >
             {strategy.status === "active" ? "Deactivate" : "Activate"}
           </button>

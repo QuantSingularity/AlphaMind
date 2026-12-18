@@ -292,6 +292,11 @@ def test_alternative_data_sources_contract():
     _assert_fields(
         src, ["id", "name", "type", "status", "lastUpdate", "dataPoints"], "source"
     )
+    # No provider is connected: nothing may pretend to be live data.
+    for s in r.json():
+        assert s["status"] == "not_connected"
+        assert s["dataPoints"] is None and s["lastUpdate"] is None
+    assert client.get(f"/api/v1/alternative-data/{src['id']}").json() == []
 
 
 # ── CORS (cross-origin web client) ───────────────────────────────────────--

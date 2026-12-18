@@ -23,44 +23,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 _DEFAULT_PORTFOLIO_ID = DEMO_PORTFOLIO_ID
 _HISTORY_DAYS = 365
 
-# Historical scenario shocks (as portfolio-level return %)
+# Historical S&P 500 price-index falls, peak to trough (1987: the one-day
+# fall on Black Monday). Each is applied to the holdings scaled by their
+# measured beta vs SPY; cash is unaffected. Past falls are not forecasts.
 _STRESS_SCENARIOS = [
+    {"name": "2020 COVID crash", "shock": -0.339, "period": "2020-02-19 to 2020-03-23"},
+    {"name": "2022 rate shock", "shock": -0.254, "period": "2022-01-03 to 2022-10-12"},
     {
-        "name": "2020 COVID Crash",
-        "shock": -0.339,
-        "duration": "33 days",
-        "recovery": "5 months",
+        "name": "2008 financial crisis",
+        "shock": -0.568,
+        "period": "2007-10-09 to 2009-03-09",
     },
     {
-        "name": "2022 Rate Shock",
-        "shock": -0.195,
-        "duration": "180 days",
-        "recovery": "14 months",
-    },
-    {
-        "name": "2008 GFC",
-        "shock": -0.565,
-        "duration": "512 days",
-        "recovery": "4.5 years",
-    },
-    {
-        "name": "2000 Dot-com",
+        "name": "2000 dot-com bust",
         "shock": -0.491,
-        "duration": "929 days",
-        "recovery": "7 years",
+        "period": "2000-03-24 to 2002-10-09",
     },
-    {
-        "name": "1987 Black Monday",
-        "shock": -0.226,
-        "duration": "1 day",
-        "recovery": "2 years",
-    },
-    {
-        "name": "+3σ Vol Spike",
-        "shock": -0.092,
-        "duration": "5 days",
-        "recovery": "3 weeks",
-    },
+    {"name": "1987 Black Monday", "shock": -0.205, "period": "1987-10-19 (one day)"},
 ]
 
 
@@ -106,19 +85,49 @@ class RiskService:
     async def get_stress_scenarios(
         self, portfolio_id: str = _DEFAULT_PORTFOLIO_ID
     ) -> List[Dict[str, Any]]:
-        """Apply each historical market fall, one for one, to the current value
-        of the holdings (cash is unaffected)."""
+        """Each historical S&P 500 fall applied to the holdings, scaled by
+        their measured beta vs SPY (1.0 when beta cannot be measured, which
+        ``betaBasis`` says), plus a one-day three-sigma move from the
+        holdings' own measured volatility. Cash is unaffected."""
         h = await self._history(portfolio_id)
-        nav = sum(p.quantity * p.current_price for p in h["positions"])
+        holdings = sum(p.quantity * p.current_price for p in h["positions"])
+        nav = h["totalValue"] or holdings
+        m = await self.get_risk_metrics(portfolio_id)
+        beta = m.get("beta")
+        basis = (
+            f"Scaled by measured beta {beta:.2f} vs SPY"
+            if beta is not None
+            else "Beta not measured; applied one for one"
+        )
+        b = beta if beta is not None else 1.0
+        rows = [
+            (sc["name"], sc["shock"] * b, sc["period"], basis)
+            for sc in _STRESS_SCENARIOS
+        ]
+        vol = m.get("volatility")
+        if vol:
+            daily = vol / np.sqrt(252)
+            rows.append(
+                (
+                    "Three-sigma down day",
+                    -3 * daily,
+                    "One trading day",
+                    f"3 x measured daily volatility ({daily * 100:.2f}%)",
+                )
+            )
         return [
             {
-                "name": sc["name"],
-                "pnl": round(nav * sc["shock"], 2),
-                "duration": sc["duration"],
-                "recovery": sc["recovery"],
-                "portfolioImpact": round(sc["shock"] * 100, 1),
+                "name": name,
+                "pnl": round(holdings * shock, 2),
+                "portfolioImpact": (
+                    round(holdings * shock / nav * 100, 1) if nav else None
+                ),
+                "holdingsImpact": round(shock * 100, 1),
+                "duration": period,
+                "recovery": None,
+                "basis": why,
             }
-            for sc in _STRESS_SCENARIOS
+            for name, shock, period, why in rows
         ]
 
     async def get_correlation_matrix(

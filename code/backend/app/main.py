@@ -43,6 +43,33 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
+async def _repair_demo_seed(session) -> None:
+    """Older databases seeded GOOGL and TSLA at pre-split prices and gave the
+    demo a starting capital unrelated to its cost. Bring those rows in line
+    with the current seed. Touches only the untouched seeded rows."""
+    from db.models.portfolio import Portfolio
+    from db.models.position import Position
+    from db.repositories.portfolio_repository import (
+        DEMO_INITIAL_CAPITAL,
+        DEMO_PORTFOLIO_ID,
+    )
+
+    fixes = {"pos-003": (2800.0, 500.0, 140.0), "pos-004": (700.0, 90.0, 233.0)}
+    changed = False
+    for pos_id, (old_entry, qty, entry) in fixes.items():
+        pos = await session.get(Position, pos_id)
+        if pos is not None and pos.entry_price == old_entry:
+            pos.quantity, pos.entry_price = qty, entry
+            changed = True
+    portfolio = await session.get(Portfolio, DEMO_PORTFOLIO_ID)
+    if portfolio is not None and portfolio.initial_capital == 100_000.0:
+        portfolio.initial_capital = DEMO_INITIAL_CAPITAL
+        changed = True
+    if changed:
+        await session.commit()
+        logger.info("Repaired the seeded demo portfolio (split-adjusted).")
+
+
 async def _seed_demo_data() -> None:
     """Populate the DB with demo positions and strategies on first run."""
     from db.models.position import Position
@@ -54,6 +81,7 @@ async def _seed_demo_data() -> None:
             await session.execute(select(func.count()).select_from(Position))
         ).scalar_one()
         if count > 0:
+            await _repair_demo_seed(session)
             logger.info("Database already seeded - skipping demo data.")
             return
 
@@ -102,9 +130,10 @@ async def _seed_demo_data() -> None:
                 portfolio_id="port-001",
                 ticker="GOOGL",
                 sector="Communication",
-                quantity=25.0,
-                entry_price=2800.0,
-                current_price=2950.0,
+                # Split-adjusted (GOOGL split 20:1 in 2022).
+                quantity=500.0,
+                entry_price=140.0,
+                current_price=147.5,
                 unrealized_pnl=3750.0,
                 realized_pnl=0.0,
                 weight=0.19,
@@ -120,9 +149,10 @@ async def _seed_demo_data() -> None:
                 portfolio_id="port-001",
                 ticker="TSLA",
                 sector="Consumer Disc.",
-                quantity=30.0,
-                entry_price=700.0,
-                current_price=742.0,
+                # Split-adjusted (TSLA split 3:1 in 2022).
+                quantity=90.0,
+                entry_price=233.0,
+                current_price=247.0,
                 unrealized_pnl=1260.0,
                 realized_pnl=0.0,
                 weight=0.11,
@@ -236,6 +266,26 @@ app = FastAPI(
     redoc_url="/redoc",
 )
 
+# Security headers on every API response. The API returns JSON only, so it
+# may load nothing and never be framed. /docs and /redoc load Swagger and
+# ReDoc from a CDN, so they get the frame and sniffing rules but no CSP.
+_DOC_PATHS = ("/docs", "/redoc", "/openapi.json")
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    h = response.headers
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("X-Frame-Options", "DENY")
+    h.setdefault("Referrer-Policy", "no-referrer")
+    if not request.url.path.startswith(_DOC_PATHS):
+        h.setdefault(
+            "Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"
+        )
+    return response
+
+
 # CORS
 _cors_origins = [
     o.strip()
@@ -295,8 +345,9 @@ include_protected(
     prefix="/api/v1/alternative-data",
     tags=["alternative-data"],
 )
-include_protected(research.router, prefix="/api/v1/research", tags=["research"])
-include_protected(research.router, prefix="/api/research", include_in_schema=False)
+# Public: the research library is published references, not user data.
+app.include_router(research.router, prefix="/api/v1/research", tags=["research"])
+app.include_router(research.router, prefix="/api/research", include_in_schema=False)
 
 # Legacy unversioned aliases (hidden from OpenAPI docs)
 include_protected(portfolio.router, prefix="/api/portfolio", include_in_schema=False)

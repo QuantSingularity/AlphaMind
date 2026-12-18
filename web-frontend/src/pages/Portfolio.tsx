@@ -97,7 +97,7 @@ export const Portfolio: React.FC = () => {
   const perfData = performance as
     | {
         equityCurve: { timestamp: string; value: number }[];
-        metrics: Record<string, number>;
+        metrics: Record<string, number | null>;
       }
     | undefined;
   const metrics = perfData?.metrics;
@@ -162,18 +162,31 @@ export const Portfolio: React.FC = () => {
       {metrics && (
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           {[
-            { label: "Sharpe Ratio", value: metrics.sharpeRatio?.toFixed(2) },
             {
-              label: "Max Drawdown",
+              label: "Sharpe ratio",
+              value:
+                metrics.sharpeRatio == null
+                  ? "N/A"
+                  : metrics.sharpeRatio.toFixed(2),
+            },
+            {
+              label: "Max drawdown",
               value:
                 metrics.maxDrawdown == null
                   ? "N/A"
                   : `-${(metrics.maxDrawdown * 100).toFixed(1)}%`,
             },
-            {
-              label: "Ann. Return",
-              value: formatPercentage(metrics.annualisedReturn),
-            },
+            // Windows under a year are not annualised: show the window's
+            // own return instead.
+            metrics.annualisedReturn == null
+              ? {
+                  label: "Return over period",
+                  value: formatPercentage(metrics.periodReturn),
+                }
+              : {
+                  label: "Annualised return",
+                  value: formatPercentage(metrics.annualisedReturn),
+                },
             {
               label: "Volatility",
               value: formatPercentage(metrics.volatility),
@@ -368,7 +381,7 @@ export const Portfolio: React.FC = () => {
                         <button
                           onClick={() => closePosition.mutate(pos.id)}
                           disabled={closePosition.isPending}
-                          className="text-neg hover:text-neg text-xs focus:outline-none disabled:opacity-40"
+                          className="rounded text-xs text-neg hover:underline disabled:opacity-40"
                         >
                           Close
                         </button>

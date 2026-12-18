@@ -48,9 +48,10 @@ describe("Home Page", () => {
     expect(screen.getByText(/Get started free/i)).toBeInTheDocument();
   });
 
-  it("shows the real research charts with their source", () => {
+  it("shows the real research charts with their source", async () => {
     renderHome();
-    expect(screen.getByText("Growth of $100,000")).toBeInTheDocument();
+    // The charts load lazily, so wait for them.
+    expect(await screen.findByText("Growth of $100,000")).toBeInTheDocument();
     expect(screen.getByText("Calendar-year returns")).toBeInTheDocument();
     expect(screen.getByText(/Yahoo Finance daily closes/i)).toBeInTheDocument();
   });

@@ -74,7 +74,7 @@ export const Trading: React.FC = () => {
       <SectionHeading
         eyebrow="Execution"
         title="Trading"
-        subtitle="Submit orders and monitor the live order blotter."
+        subtitle="Place paper orders (simulated, no broker) and follow their status."
       />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">

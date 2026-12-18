@@ -26,8 +26,6 @@ interface BacktestConfig {
   endDate: string;
   initialCapital: number;
   benchmark: string;
-  transactionCost: number;
-  slippage: number;
 }
 
 const DEFAULT_CONFIG: BacktestConfig = {
@@ -36,8 +34,6 @@ const DEFAULT_CONFIG: BacktestConfig = {
   endDate: "2023-12-31",
   initialCapital: 100_000,
   benchmark: "SPY",
-  transactionCost: 0.0005,
-  slippage: 0.0002,
 };
 
 export const Backtest: React.FC = () => {
@@ -87,7 +83,8 @@ export const Backtest: React.FC = () => {
       <div>
         <h1 className="text-3xl font-bold text-ink">Backtesting</h1>
         <p className="mt-1 text-sm text-ink-muted">
-          Run walk-forward out-of-sample backtests on your strategies
+          Run a strategy on daily prices from the market-data feed. One pass
+          over the chosen dates, not walk-forward.
         </p>
       </div>
 
@@ -106,7 +103,7 @@ export const Backtest: React.FC = () => {
               onChange={(e) =>
                 setConfig({ ...config, strategyId: e.target.value })
               }
-              className="w-full border border-line rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-brand"
+              className="am-input"
             >
               <option value="">Select a strategy…</option>
               {(strategies ?? []).map((s) => (
@@ -126,7 +123,7 @@ export const Backtest: React.FC = () => {
               onChange={(e) =>
                 setConfig({ ...config, startDate: e.target.value })
               }
-              className="w-full border border-line rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-brand"
+              className="am-input"
             />
           </div>
           <div>
@@ -139,7 +136,7 @@ export const Backtest: React.FC = () => {
               onChange={(e) =>
                 setConfig({ ...config, endDate: e.target.value })
               }
-              className="w-full border border-line rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-brand"
+              className="am-input"
             />
           </div>
           <div>
@@ -152,41 +149,14 @@ export const Backtest: React.FC = () => {
               onChange={(e) =>
                 setConfig({ ...config, initialCapital: Number(e.target.value) })
               }
-              className="w-full border border-line rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-brand"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-ink-muted mb-1">
-              Transaction Cost (bps)
-            </label>
-            <input
-              type="number"
-              step="0.0001"
-              value={config.transactionCost}
-              onChange={(e) =>
-                setConfig({
-                  ...config,
-                  transactionCost: Number(e.target.value),
-                })
-              }
-              className="w-full border border-line rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-brand"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-ink-muted mb-1">
-              Slippage (bps)
-            </label>
-            <input
-              type="number"
-              step="0.0001"
-              value={config.slippage}
-              onChange={(e) =>
-                setConfig({ ...config, slippage: Number(e.target.value) })
-              }
-              className="w-full border border-line rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-brand"
+              className="am-input"
             />
           </div>
         </div>
+        <p className="mt-3 text-xs text-ink-faint">
+          Costs are fixed in the engine: 0.1% commission and 1 bp slippage on
+          every fill.
+        </p>
         <div className="mt-4 flex items-center space-x-3">
           <button
             onClick={handleRun}

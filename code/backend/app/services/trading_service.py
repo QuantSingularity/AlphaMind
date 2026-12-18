@@ -33,6 +33,7 @@ from db.repositories.portfolio_repository import (
     PortfolioRepository,
 )
 from db.repositories.position_repository import PositionRepository
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)
@@ -160,6 +161,8 @@ class TradingService:
             fill_price = None if last is None else self._trigger_price(order, last)
             if fill_price is None:
                 continue
+            if not await self._claim(order):
+                continue  # another worker's matcher took it first
             try:
                 await self._fill(order, fill_price)
             except OrderRejected as exc:
@@ -221,6 +224,19 @@ class TradingService:
             if order.side == "SELL" and last <= limit:
                 return last
         return None
+
+    async def _claim(self, order: Order) -> bool:
+        """Mark a pending order as being filled, only if it is still pending.
+        With several workers each running the matcher, the database lets just
+        one of them win; the rest see 0 rows and skip the order. The claim is
+        part of this transaction, so a failed fill rolls it back."""
+        result = await self._session.execute(
+            update(Order)
+            .where(Order.id == order.id, Order.status == "pending")
+            .values(status="filling")
+            .execution_options(synchronize_session=False)
+        )
+        return result.rowcount == 1
 
     async def _fill(self, order: Order, fill_price: float) -> None:
         """Apply a fill to cash and positions, or raise OrderRejected."""

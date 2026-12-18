@@ -152,7 +152,9 @@ export const Dashboard: React.FC = () => {
         <div className="mb-4 flex items-center justify-between">
           <div>
             <h2 className="text-lg font-semibold text-ink">Equity curve</h2>
-            <p className="text-sm text-ink-muted">Trailing 30 days</p>
+            <p className="text-sm text-ink-muted">
+              Current holdings valued at the last 30 days of closes
+            </p>
           </div>
           <Badge tone="brand">30D</Badge>
         </div>
@@ -184,6 +186,7 @@ export const Dashboard: React.FC = () => {
                 stroke={palette.grid}
               />
               <YAxis
+                domain={["auto", "auto"]}
                 tick={{ fontSize: 11, fill: palette.axis }}
                 stroke={palette.grid}
                 tickFormatter={(v: number) => `$${(v / 1000).toFixed(0)}k`}

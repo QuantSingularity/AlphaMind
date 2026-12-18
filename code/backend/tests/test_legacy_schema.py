@@ -56,3 +56,31 @@ def test_alembic_managed_database_is_left_alone(tmp_path) -> None:
         conn.execute(sa.text("CREATE TABLE alembic_version (version_num VARCHAR(32))"))
         conn.execute(sa.text(OLD_SCHEMA[1]))
         assert sync_legacy_schema(conn) == []
+
+
+async def test_old_demo_seed_is_split_adjusted(db_session):
+    """Rows seeded before the fix (pre-split prices, 100k start) are repaired."""
+    from app.main import _repair_demo_seed
+    from db.models.portfolio import Portfolio
+    from db.models.position import Position
+    from db.repositories.portfolio_repository import DEMO_INITIAL_CAPITAL
+
+    db_session.add(
+        Portfolio(id="port-001", name="Demo", cash=25_430.5, initial_capital=100_000.0)
+    )
+    db_session.add(
+        Position(
+            id="pos-003",
+            portfolio_id="port-001",
+            ticker="GOOGL",
+            quantity=25.0,
+            entry_price=2800.0,
+            current_price=2950.0,
+        )
+    )
+    await db_session.commit()
+    await _repair_demo_seed(db_session)
+    pos = await db_session.get(Position, "pos-003")
+    assert (pos.quantity, pos.entry_price) == (500.0, 140.0)
+    port = await db_session.get(Portfolio, "port-001")
+    assert port.initial_capital == DEMO_INITIAL_CAPITAL

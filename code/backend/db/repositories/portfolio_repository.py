@@ -13,6 +13,10 @@ DEMO_PORTFOLIO_ID = "port-001"
 DEMO_PORTFOLIO_NAME = "Demo portfolio (seeded demo data)"
 # Cash of the seeded demo portfolio; its positions are seeded in app/main.py.
 DEMO_CASH = 25_430.50
+# Cost of the seeded demo positions (see app/main.py). The demo's starting
+# capital is that cost plus its cash, so value vs start and total P&L agree.
+DEMO_POSITIONS_COST = 100 * 150.0 + 50 * 300.0 + 500 * 140.0 + 90 * 233.0 + 80 * 130.0
+DEMO_INITIAL_CAPITAL = DEMO_POSITIONS_COST + DEMO_CASH
 # Paper cash a new account starts with. Not real money.
 NEW_ACCOUNT_CASH = 100_000.0
 
@@ -35,7 +39,7 @@ class PortfolioRepository(BaseRepository[Portfolio]):
                 user_id=None,
                 name=DEMO_PORTFOLIO_NAME,
                 cash=DEMO_CASH,
-                initial_capital=100_000.0,
+                initial_capital=DEMO_INITIAL_CAPITAL,
             )
         return portfolio
 

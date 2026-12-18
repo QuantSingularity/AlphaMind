@@ -239,6 +239,11 @@ class PortfolioService:
                 / account.initial_capital,
                 4,
             )
+            # Return over the window shown; annualising a window shorter
+            # than a year would extrapolate a few weeks into a yearly figure.
+            metrics_out["periodReturn"] = round(curve[-1] / curve[0] - 1, 4)
+            if days < 365:
+                metrics_out["annualisedReturn"] = None
         return {
             "equityCurve": equity_curve,
             "metrics": metrics_out,

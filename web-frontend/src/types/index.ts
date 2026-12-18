@@ -188,11 +188,16 @@ export interface AlternativeDataSource {
   id: string;
   name: string;
   type: "satellite" | "sentiment" | "sec" | "social";
-  status: "active" | "inactive";
-  lastUpdate: string;
-  dataPoints: number;
+  /** "not_connected" until a provider account and key are configured. */
+  status: "active" | "inactive" | "not_connected";
+  lastUpdate: string | null;
+  dataPoints: number | null;
   description?: string;
-  latency?: string;
+  latency?: string | null;
+  /** Repository file with the research module. */
+  module?: string;
+  /** What connecting a live provider needs. */
+  requires?: string;
 }
 
 export interface ApiResponse<T> {
@@ -259,4 +264,6 @@ export interface ResearchPaper {
   category: string;
   year: number;
   url?: string;
+  /** Repository file that implements or uses the paper. */
+  usedIn?: string;
 }

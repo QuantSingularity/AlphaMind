@@ -33,12 +33,20 @@ export const Research: React.FC = () => {
       <SectionHeading
         eyebrow="Research"
         title="Applied research"
-        subtitle="Measured results on real market data, then the papers and notes behind the models."
+        subtitle="Measured results on real market data, then the published papers behind the models."
       />
 
       <ResearchResults />
 
-      <h2 className="pt-4 text-xl font-semibold text-ink">Research library</h2>
+      <div className="pt-4">
+        <h2 className="text-xl font-semibold text-ink">
+          References behind the code
+        </h2>
+        <p className="mt-1 text-sm text-ink-muted">
+          Published papers the implemented models and metrics are based on, with
+          the file that uses each one.
+        </p>
+      </div>
 
       {isLoading && (
         <div className="flex justify-center py-20">
@@ -85,7 +93,10 @@ export const Research: React.FC = () => {
           ) : (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               {visible.map((paper) => (
-                <article key={paper.id} className="am-card flex flex-col p-6">
+                <article
+                  key={paper.id}
+                  className="am-card am-card-hover flex flex-col p-6"
+                >
                   <div className="flex items-start justify-between gap-3">
                     <h2 className="font-display text-lg font-semibold leading-snug text-ink">
                       {paper.title}
@@ -109,6 +120,15 @@ export const Research: React.FC = () => {
                   <p className="mt-3 flex-1 text-sm leading-relaxed text-ink-muted">
                     {paper.abstract}
                   </p>
+
+                  {paper.usedIn && (
+                    <p className="mt-3 text-xs text-ink-faint">
+                      Used in{" "}
+                      <code className="rounded bg-surface-2 px-1.5 py-0.5 text-ink-muted">
+                        {paper.usedIn}
+                      </code>
+                    </p>
+                  )}
 
                   {paper.url ? (
                     <a

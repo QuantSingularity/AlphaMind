@@ -30,6 +30,8 @@ COPY --from=builder /install /usr/local
 
 WORKDIR /app
 COPY --chown=appuser:appgroup code/backend/ .
+# Model strategies (rl_agent, ml_alpha) import ai_models from /app.
+COPY --chown=appuser:appgroup code/ai_models/ ./ai_models/
 
 USER appuser
 

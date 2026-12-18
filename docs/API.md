@@ -10,7 +10,8 @@ All endpoints exist under a versioned prefix (`/api/v1/...`). Non-versioned alia
 
 - Requests and responses are JSON.
 - Money and ratios are numbers, not strings. Percentages in `allocation` are 0–100; fractions like `maxDrawdown` and `volatility` are 0–1 unless noted.
-- Every data endpoint (portfolio, strategies, risk, backtest, market data, trading, research, alternative data) requires `Authorization: Bearer <token>` and returns 401 without a valid one. Get a token from `POST /api/auth/login` or `POST /api/auth/register`; in development `POST /api/auth/demo` returns one for a shared demo user (404 in production and staging). Only `/health` and `/api/auth/*` are open.
+- Every data endpoint (portfolio, strategies, risk, backtest, market data, trading, alternative data) requires `Authorization: Bearer <token>` and returns 401 without a valid one. Get a token from `POST /api/auth/login` or `POST /api/auth/register`; in development `POST /api/auth/demo` returns one for a shared demo user (404 in production and staging). Only `/health`, `/api/auth/*` and the research library (`/api/v1/research/*`, published references) are open.
+- Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`; all but `/docs`, `/redoc` and `/openapi.json` also carry `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`.
 
 ## Health
 
@@ -251,10 +252,10 @@ Paper trading only; no order reaches a broker.
 
 ```text
 GET /api/v1/research/papers
-→ [ { "id", "title", "authors": [string], "abstract", "category", "year", "url?" } ]
+→ [ { "id", "title", "authors": [string], "abstract", "category", "year", "url", "usedIn" } ]
 ```
 
-Also available as `/api/research/papers`.
+Public, no token needed. Published papers the implemented code is based on: `url` links to the paper (arXiv or DOI) and `usedIn` is the repository file that uses it. `abstract` is a one-line note on how AlphaMind uses the paper, not the paper's abstract. Also available as `/api/research/papers`.
 
 ## Alternative Data - `/api/v1/alternative-data`
 
@@ -263,11 +264,17 @@ GET /api/v1/alternative-data/sources
 → [ {
     "id", "name",
     "type": "satellite" | "sentiment" | "sec" | "social",
-    "status": "active" | "inactive",
-    "lastUpdate", "dataPoints",
-    "description?", "latency?"
+    "status": "not_connected",
+    "lastUpdate": null, "dataPoints": null, "latency": null,
+    "description", "module", "requires"
   } ]
+GET /api/v1/alternative-data/{source_id}
+→ []
 ```
+
+No alternative-data provider is connected, so every source is `not_connected` with no counts, update time or latency, and the records endpoint returns an empty list. `module` is the research code's file and `requires` says what a live feed needs (a provider account and key).
+
+`GET /api/v1/risk/stress-scenarios` returns `{ "name", "pnl", "portfolioImpact", "holdingsImpact", "duration", "recovery": null, "basis" }`: documented S&P 500 falls scaled by the holdings' measured beta vs SPY (one for one when beta cannot be measured, which `basis` says), plus a one-day three-sigma move from measured volatility.
 
 ## CORS
 

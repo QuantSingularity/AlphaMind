@@ -1,12 +1,19 @@
 import type React from "react";
+import { lazy, Suspense } from "react";
 import { Link } from "react-router-dom";
 import { Badge, SectionHeading } from "../components/ui";
-import { ResearchResults } from "../components/ResearchResults";
 import {
   BACKTEST_INSTRUMENT,
   BACKTEST_PERIOD,
   BACKTEST_RESULTS,
 } from "../data/backtestResults";
+
+// The charts library is large: load the results only when the page renders.
+const ResearchResults = lazy(() =>
+  import("../components/ResearchResults").then((m) => ({
+    default: m.ResearchResults,
+  })),
+);
 
 const pct = (v: number, signed = false) =>
   `${signed && v > 0 ? "+" : ""}${(v * 100).toFixed(1)}%`;
@@ -121,10 +128,7 @@ export const Home: React.FC = () => {
         />
         <div className="mt-12 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
           {features.map((f) => (
-            <div
-              key={f.name}
-              className="am-card p-6 transition-transform hover:-translate-y-1"
-            >
+            <div key={f.name} className="am-card am-card-hover p-6">
               <span className="grid h-11 w-11 place-items-center rounded-xl bg-brand-soft text-brand">
                 <svg
                   className="h-6 w-6"
@@ -231,7 +235,9 @@ export const Home: React.FC = () => {
             table.
           </p>
           <div className="mt-12">
-            <ResearchResults sections={["performance"]} />
+            <Suspense fallback={<div className="am-skeleton h-80" />}>
+              <ResearchResults sections={["performance"]} />
+            </Suspense>
           </div>
         </div>
       </section>
@@ -251,7 +257,7 @@ export const Home: React.FC = () => {
             </p>
             <ul className="mt-8 space-y-4">
               {[
-                "Temporal Fusion Transformers for multi-horizon forecasting",
+                "Transformer forecaster for next-day returns",
                 "Reinforcement learning for portfolio optimization",
                 "Generative models for market simulation",
                 "Attention mechanisms over time-series structure",
@@ -283,7 +289,7 @@ export const Home: React.FC = () => {
           </div>
           <div className="am-card relative overflow-hidden p-1">
             <div className="am-grid-bg absolute inset-0 opacity-30" />
-            <pre className="relative overflow-x-auto rounded-xl bg-[#080d18] p-6 font-mono text-[13px] leading-relaxed text-[#aeb9d0]">
+            <pre className="am-dark-scope relative overflow-x-auto rounded-xl p-6 font-mono text-[13px] leading-relaxed text-ink-muted">
               <code>{`# Backtest a rule on real prices (code/backend)
 from app.services.backtest_runner import run_rule_based_on_prices
 
@@ -302,7 +308,7 @@ print(result["stats"]["sharpeRatio"], result["completedTrades"])
 
       {/* CTA */}
       <section className="mx-auto max-w-7xl px-4 pb-24 sm:px-6 lg:px-8">
-        <div className="relative overflow-hidden rounded-3xl border border-line bg-[#080d18] px-8 py-16 text-center">
+        <div className="am-dark-scope relative overflow-hidden rounded-3xl border border-line px-8 py-16 text-center shadow-[var(--shadow-lg)]">
           <div className="am-grid-bg absolute inset-0 opacity-40" />
           <div
             className="pointer-events-none absolute left-1/2 top-0 h-72 w-72 -translate-x-1/2 rounded-full blur-3xl"
@@ -312,10 +318,10 @@ print(result["stats"]["sharpeRatio"], result["completedTrades"])
             }}
           />
           <div className="relative">
-            <h2 className="font-display text-3xl font-bold text-white sm:text-4xl">
+            <h2 className="font-display text-3xl font-bold text-ink sm:text-4xl">
               Put the terminal to work
             </h2>
-            <p className="mx-auto mt-4 max-w-lg text-[#aeb9d0]">
+            <p className="mx-auto mt-4 max-w-lg text-ink-muted">
               Spin up the dashboard, wire your strategies, and start backtesting
               in minutes.
             </p>
@@ -330,8 +336,7 @@ print(result["stats"]["sharpeRatio"], result["completedTrades"])
                 href="https://github.com/quantsingularity/AlphaMind"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="am-btn px-7 py-3 text-base text-white"
-                style={{ border: "1px solid rgba(255,255,255,0.2)" }}
+                className="am-btn am-btn-ghost px-7 py-3 text-base"
               >
                 View on GitHub
               </a>

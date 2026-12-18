@@ -34,9 +34,16 @@ class RiskMetrics(BaseModel):
 class StressScenario(BaseModel):
     name: str
     pnl: float
+    # Period of the historical fall (or "One trading day").
     duration: str
-    recovery: str
-    portfolioImpact: float
+    # Not reported: recovery times are not modelled.
+    recovery: Optional[str] = None
+    # Effect on total portfolio value (cash included), in %.
+    portfolioImpact: Optional[float] = None
+    # Effect on the holdings alone, in %.
+    holdingsImpact: Optional[float] = None
+    # How the shock was sized.
+    basis: str = ""
 
 
 def _own(portfolio_id: Optional[str], account: PortfolioAccount) -> str:
