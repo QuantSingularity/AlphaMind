@@ -56,3 +56,9 @@ Other settings (theme, notifications, display currency) are stored on-device wit
 ## Notifications and theme
 
 Theme (light, dark, system), notification toggles, and display currency live in the mobile Settings screen and are persisted automatically. A quick light/dark toggle is also available in the header and on the homepage and dashboard.
+
+## Startup backtests
+
+| Variable                   | Default | Meaning                                                                                                                                                       |
+| :------------------------- | :------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `AUTO_BACKTEST_UNMEASURED` | `1`     | At startup, backtest each strategy that has never been measured, once, in the background (2021-01-01 to 2025-12-31, $100,000, feed prices). `0` turns it off. |

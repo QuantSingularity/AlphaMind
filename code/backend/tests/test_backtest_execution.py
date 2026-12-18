@@ -138,3 +138,34 @@ class TestRunBacktestInBackground:
             result = await StrategyService(verify_session).get_backtest(run["id"])
         assert result["status"] == "failed"
         assert result["errorMessage"]
+
+
+@pytest.mark.asyncio
+class TestBacktestUnmeasuredAtStartup:
+    async def test_each_unmeasured_strategy_runs_once(
+        self, db_session, db_engine, monkeypatch
+    ) -> None:
+        from app.services import auto_backtest
+
+        await seed_strategies(db_session)
+        await db_session.commit()
+        factory = _session_factory_for(db_engine)
+        calls = []
+
+        async def fake_run(**kw):
+            calls.append(kw["strategy_id"])
+            async with factory() as s:
+                await StrategyService(s).complete_backtest(
+                    kw["backtest_id"], 110_000.0, 0.1, 1.0, 0.05, 2, 0.5
+                )
+                await s.commit()
+
+        monkeypatch.setattr(auto_backtest, "run_backtest_in_background", fake_run)
+        first = await auto_backtest.backtest_unmeasured(factory, market=None)
+        assert first and sorted(first) == sorted(calls)
+        assert calls[0] and all(kw for kw in calls)
+        # Measured now: a second startup runs nothing.
+        assert await auto_backtest.backtest_unmeasured(factory, market=None) == []
+        async with factory() as s:
+            perf = (await StrategyService(s).get_strategy(first[0]))["performance"]
+        assert perf["totalReturn"] == 0.1

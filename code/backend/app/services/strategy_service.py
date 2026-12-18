@@ -206,6 +206,7 @@ class StrategyService:
                 max_drawdown=max_drawdown,
                 win_rate=win_rate,
                 total_return=total_return,
+                **_beta_alpha_from_curve(equity_curve),
             )
         return self._backtest_to_dict(updated) if updated else None
 
@@ -277,6 +278,23 @@ class StrategyService:
             "createdAt": r.created_at.isoformat() if r.created_at else None,
             "completedAt": r.completed_at.isoformat() if r.completed_at else None,
         }
+
+
+def _beta_alpha_from_curve(
+    curve: List[Dict[str, Any]] | None,
+) -> Dict[str, float | None]:
+    """Beta and annualised alpha (0% risk-free rate) of the run's daily
+    returns against its own benchmark: SPY buy-and-hold for single-asset
+    strategies, an equal-weight buy-and-hold of the same stocks for rl_agent.
+    None when the curve has no benchmark or too few days."""
+    from app.services import metrics
+
+    if not curve or any(p.get("benchmark") is None for p in curve):
+        return {"beta": None, "alpha": None}
+    r = metrics.daily_returns([p["equity"] for p in curve])
+    b = metrics.daily_returns([p["benchmark"] for p in curve])
+    out = metrics.beta_alpha(r, b)
+    return {k: (None if v is None else round(v, 4)) for k, v in out.items()}
 
 
 async def run_backtest_in_background(

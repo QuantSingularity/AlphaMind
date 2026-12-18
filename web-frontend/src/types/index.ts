@@ -4,8 +4,9 @@ export interface Strategy {
   id: string;
   name: string;
   description: string;
-  type: "TFT" | "RL" | "HYBRID" | "SENTIMENT";
-  status: "active" | "inactive" | "backtesting";
+  /** Strategy types the backend runs (see FEED_STRATEGIES). */
+  type: "momentum" | "mean_reversion" | "ml_alpha" | "rl_agent";
+  status: "active" | "paused" | "inactive" | "backtesting";
   performance: StrategyPerformance;
   parameters: StrategyParameters;
   createdAt: string;

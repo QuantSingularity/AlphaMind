@@ -117,6 +117,8 @@ class TestBacktestUsesFeedPrices:
         perf = client.get("/api/v1/strategies/strat-001").json()["performance"]
         assert perf["totalReturn"] == body["totalReturn"]
         assert perf["maxDrawdown"] == body["maxDrawdown"]
+        # Beta and alpha are measured against the run's benchmark.
+        assert perf["beta"] is not None and perf["alpha"] is not None
         curve = client.get("/api/v1/strategies/strat-001/equity-curve").json()
         assert len(curve["equityCurve"]) == len(body["equityCurve"])
         assert curve["equityCurve"][-1]["value"] == body["equityCurve"][-1]["equity"]

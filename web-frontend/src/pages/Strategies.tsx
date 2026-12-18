@@ -33,6 +33,13 @@ const pctOrNA = (v: number | null | undefined) =>
 const drawdownOrNA = (v: number | null | undefined) =>
   v == null ? "N/A" : `-${formatPercentage(Math.abs(v))}`;
 
+// Win rate counts completed round trips (a buy and the sell that closes it).
+// The RL agent rebalances weights instead, so it has none to count.
+const winRateNote = (s: Strategy) =>
+  s.performance.winRate == null && s.type === "rl_agent"
+    ? "No round trips: the agent rebalances weights instead of buying and selling whole positions"
+    : undefined;
+
 // ── Rolling metrics derived deterministically from equity curve ────────────
 function buildRollingMetrics(
   curve: { day: number; value: number; benchmark: number }[],
@@ -459,7 +466,7 @@ export const Strategies: React.FC = () => {
                     <td className="px-4 py-3 text-neg">
                       {drawdownOrNA(s.performance.maxDrawdown)}
                     </td>
-                    <td className="px-4 py-3">
+                    <td title={winRateNote(s)} className="px-4 py-3">
                       {pctOrNA(s.performance.winRate)}
                     </td>
                     <td className="px-4 py-3">
@@ -498,9 +505,9 @@ export const Strategies: React.FC = () => {
             Reference backtests on real prices
           </h2>
           <p className="mt-1 text-sm text-ink-muted">
-            While your strategies show N/A until you run a backtest, these are
-            measured results of the momentum and mean-reversion rules on five
-            years of SPY.
+            Measured results of the momentum and mean-reversion rules on five
+            years of SPY, with the buy-and-hold benchmark, for comparison with
+            your strategies above.
           </p>
         </div>
         <ResearchResults sections={["performance", "trades"]} />
@@ -614,9 +621,14 @@ const StrategyCard: React.FC<{
             {
               label: "Win %",
               value: pctOrNA(strategy.performance.winRate),
+              note: winRateNote(strategy),
             },
-          ].map((m) => (
-            <div key={m.label} className="bg-surface-2 rounded p-2">
+          ].map((m: { label: string; value: string; note?: string }) => (
+            <div
+              key={m.label}
+              title={m.note}
+              className="bg-surface-2 rounded p-2"
+            >
               <p className="text-xs text-ink-faint">{m.label}</p>
               <p className="text-sm font-semibold text-ink">{m.value}</p>
             </div>

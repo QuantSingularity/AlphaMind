@@ -23,6 +23,7 @@ from app.api.v1.routers import (
     strategies,
     trading,
 )
+from app.services import auto_backtest
 from app.services.order_matcher import match_interval, run_matcher
 from db.session import AsyncSessionLocal, create_all_tables
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -244,8 +245,23 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             run_matcher(AsyncSessionLocal, await get_market_data_service(), interval)
         )
         logger.info("Paper order matcher running every %gs", interval)
+    # Strategies never backtested get one run in the background, so their
+    # cards show measured figures instead of N/A.
+    backfill = None
+    if auto_backtest.enabled():
+        from app.services import get_market_data_service
+
+        backfill = asyncio.create_task(
+            auto_backtest.backtest_unmeasured(
+                AsyncSessionLocal, await get_market_data_service()
+            )
+        )
     logger.info("API docs available at /docs")
     yield
+    if backfill is not None and not backfill.done():
+        backfill.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await backfill
     if matcher is not None:
         matcher.cancel()
         with contextlib.suppress(asyncio.CancelledError):

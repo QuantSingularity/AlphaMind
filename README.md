@@ -439,7 +439,7 @@ Measured locally on 2026-12-18 (Python 3.12.3, Node 26.15) with the full `requir
 
 | Suite     | Total | Passed | Failed | Skipped | Notes                                                          |
 | :-------- | ----: | -----: | -----: | ------: | :------------------------------------------------------------- |
-| Backend   |   511 |    510 |      0 |       1 | Without the ML libraries, 11 tests fail or cannot be collected |
+| Backend   |   512 |    511 |      0 |       1 | Without the ML libraries, 11 tests fail or cannot be collected |
 | AI models |   154 |    154 |      0 |       0 |                                                                |
 | Web       |    35 |     35 |      0 |       0 |                                                                |
 | Mobile    |   137 |    137 |      0 |       0 | Run `npm ci` first                                             |
@@ -521,6 +521,11 @@ Changes made on the `shassani` branch, one task at a time, newest first.
 - **Live check** (dev server, delayed Yahoo prices): Momentum Alpha on SPY, 2019-01-01 to 2023-12-31, +60.5%, Sharpe 0.84, max drawdown 18.8%, win rate 53.8%; the card then showed those figures and the curve.
 - **Backtest page.** Sharpe, Sortino, win rate, profit factor and annualised return showed 0 when they could not be measured (for example, profit factor with no losing trade); they show N/A. The final-capital figure no longer overflows its box.
 - **Tests.** Backend 510 passed, 1 skipped; web 35/35. New: a backtest run from the API updates the strategy's figures and equity curve.
+- **Every strategy measured at startup.** Only the strategy backtested by hand had figures. The server now runs one backtest in the background at startup for each strategy with no completed, pending or running backtest (a failed one is retried), on feed prices over the README's reference window (2021-01-01 to 2025-12-31, $100,000); see `app/services/auto_backtest.py`. `AUTO_BACKTEST_UNMEASURED=0` turns it off; the tests do. Dev results: Mean Reversion +18.3%, Sharpe 0.33 (the same as the reference table); RL Trading Agent −26.5%, Sharpe −2.70 on its evaluation window (training is random, so this changes between runs).
+- **Alpha and beta measured.** They were never computed, so every strategy showed N/A. Each completed backtest now stores beta and annualised alpha (0% risk-free rate) of its daily returns against its own benchmark: SPY buy-and-hold for single-asset strategies, an equal-weight buy-and-hold of the same stocks for `rl_agent`. Runs stored before this get them from their saved equity curve at startup. Dev: Momentum beta 0.35, alpha +4.3%/yr; Mean Reversion beta 0.59, alpha −4.7%/yr; RL agent beta −0.30, alpha −8.4%/yr.
+- **Win % for the RL agent stays N/A on purpose.** Win rate counts completed round trips (a buy and the sell that closes it). The agent rebalances portfolio weights every day instead, so there are no round trips to count; hovering the value says so.
+- **Web types fixed.** The web `Strategy` type listed `TFT | RL | HYBRID | SENTIMENT` and no `paused` status, which the API never sends; it now matches the API (`momentum`, `mean_reversion`, `ml_alpha`, `rl_agent`; `paused`).
+- **Tests.** Backend 511 passed, 1 skipped; web 35/35.
 
 ### UI pass and inspection fixes (2026-12-18)
 
