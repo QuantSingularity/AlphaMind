@@ -85,7 +85,7 @@ STRATEGIES = {
 }
 NOT_MEASURED = {
     "rl_agent": "trains in its own simulated environment and cannot yet take real prices",
-    "ml_alpha": "blocked by the forecaster predict-shape bug (roadmap Task 6)",
+    "ml_alpha": "forecaster fixed in Task 6, but it still trains on synthetic prices only",
 }
 
 TRADES_CSV = DATA_DIR / "strategy_trades.csv"

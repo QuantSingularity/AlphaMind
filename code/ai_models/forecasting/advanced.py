@@ -155,7 +155,15 @@ class AdvancedTimeSeriesForecaster:
         """
         x_norm = self._iqr_normalise(x)
         xp = self.proj(tf.cast(x_norm, tf.float32))
-        return self.model(xp, training=False).numpy()
+        pred = self.model(xp, training=False)
+        # The encoder returns one output per input time-step
+        # (N, input_seq_length, output_seq_length). Training scores only the
+        # last step, so predict must return that step too: one forecast per
+        # window. Returning the whole sequence gave N * input_seq_length
+        # values, which callers then lined up against the wrong dates.
+        if pred.shape.rank == 3:
+            pred = pred[:, -1, :]
+        return pred.numpy()
 
     def save(self, filepath: str) -> None:
         """

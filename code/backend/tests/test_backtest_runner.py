@@ -152,6 +152,31 @@ class TestMLAlphaBacktest:
         assert _RESULT_KEYS.issubset(result.keys())
         assert result["final_capital"] > 0
 
+    def test_ml_alpha_one_prediction_per_test_day(self, monkeypatch) -> None:
+        """Regression (Task 6): predict returned the whole output sequence,
+        so ml_alpha paired input_seq_length times too many predictions with
+        its trading dates. Each out-of-sample window must give one signal."""
+        from ai_models.forecasting import AdvancedTimeSeriesForecaster
+
+        calls = []
+        original = AdvancedTimeSeriesForecaster.predict
+
+        def recording_predict(self, x):
+            out = original(self, x)
+            calls.append((x.shape, out.shape))
+            return out
+
+        monkeypatch.setattr(AdvancedTimeSeriesForecaster, "predict", recording_predict)
+        run_backtest(
+            strategy_type="ml_alpha",
+            parameters={"epochs": 1, "input_seq_length": 10, "seed": 3},
+            start_date="2023-01-01",
+            end_date="2023-06-30",
+            initial_capital=100_000,
+        )
+        (x_shape, out_shape) = calls[-1]
+        assert out_shape == (x_shape[0], 1)
+
     def test_ml_alpha_too_short_range_raises(self) -> None:
         with pytest.raises(ValueError):
             run_backtest(

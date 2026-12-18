@@ -36,7 +36,8 @@ class TestAdvancedTimeSeriesForecaster:
         fc = make_forecaster()
         x = np.random.randn(8, 10, 16).astype(np.float32)
         out = fc.predict(x)
-        assert out.shape[0] == 8
+        # One forecast of output_seq_length steps per input window.
+        assert out.shape == (8, 5)
 
     def test_train_returns_loss_history(self):
         fc = make_forecaster()
