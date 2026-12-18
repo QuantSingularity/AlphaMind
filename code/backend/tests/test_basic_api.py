@@ -111,7 +111,8 @@ def test_market_data_historical_endpoint():
     assert response.status_code == 200
     data = response.json()
     assert isinstance(data, list)
-    assert len(data) == 30
+    # 30 calendar days hold ~21 trading days (weekdays only)
+    assert 20 <= len(data) <= 22
     assert "timestamp" in data[0]
     assert "close" in data[0]
 

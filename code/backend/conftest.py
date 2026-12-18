@@ -26,6 +26,15 @@ _backend_root = str(Path(__file__).parent.resolve())
 if _backend_root not in sys.path:
     sys.path.insert(0, _backend_root)
 
+# Keep the test suite offline and deterministic: the market data service must
+# never call Yahoo Finance or Polygon from tests. Set before any app module is
+# imported, because the service singleton reads it on construction. Tests that
+# exercise the Yahoo code path replace the network call with a fake.
+import os as _os
+
+_os.environ["MARKET_DATA_SOURCE"] = "synthetic"
+_os.environ.pop("POLYGON_API_KEY", None)
+
 # ---------------------------------------------------------------------------
 # Standard-library and third-party imports (db.session intentionally excluded
 # at module level - importing it creates the production engine immediately).

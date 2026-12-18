@@ -68,15 +68,15 @@ AlphaMind is organized in tiers rather than a sprawl of microservices. The front
 
 ### Application tier
 
-| Component                | Details                                                                                                                                                                                                                |
-| :----------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **API**                  | FastAPI endpoints under `/api/v1` for portfolio, strategies, risk, backtest, market data, trading, research, and alternative data, plus authentication under `/api/auth` and health checks.                            |
-| **Auth**                 | bcrypt password hashing and HS256 JSON Web Tokens with expiry. The signing key comes from `SECRET_KEY`, and in production or staging the app refuses to start if it is unset, the placeholder, or under 32 characters. |
-| **Market data**          | A live connector waterfall (Yahoo Finance, then an optional Polygon connector) backed by a deterministic synthetic fallback, so quotes and history are always available.                                               |
-| **Data layer**           | SQLAlchemy over SQLite in development (`alphamind.db`), with async MySQL and PostgreSQL drivers for other environments and Alembic managing migrations.                                                                |
-| **Web dashboard**        | React app covering Home, Dashboard, Strategies, Portfolio, Backtest, Risk, Market Data, Trading, Research, Alternative Data, Documentation, About, Settings, and sign in and sign up screens.                          |
-| **Mobile app**           | React Native (Expo) app covering the same functional areas through bottom-tab and stacked navigation, Redux Toolkit state, and a light and dark theme. Alternative data appears inside the Research screen.            |
-| **Graceful degradation** | If the backend is unreachable, both clients fall back to a local demo session for account creation and sign in, and data screens show empty or placeholder states instead of failing.                                  |
+| Component                | Details                                                                                                                                                                                                                                                                           |
+| :----------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **API**                  | FastAPI endpoints under `/api/v1` for portfolio, strategies, risk, backtest, market data, trading, research, and alternative data, plus authentication under `/api/auth` and health checks.                                                                                       |
+| **Auth**                 | bcrypt password hashing and HS256 JSON Web Tokens with expiry. The signing key comes from `SECRET_KEY`, and in production or staging the app refuses to start if it is unset, the placeholder, or under 32 characters.                                                            |
+| **Market data**          | A connector waterfall (Yahoo Finance, free and delayed, then an optional Polygon connector) backed by a deterministic synthetic fallback, so quotes and history are always available. Every quote and bar names its `source` and `dataType`, and the web and mobile apps show it. |
+| **Data layer**           | SQLAlchemy over SQLite in development (`alphamind.db`), with async MySQL and PostgreSQL drivers for other environments and Alembic managing migrations.                                                                                                                           |
+| **Web dashboard**        | React app covering Home, Dashboard, Strategies, Portfolio, Backtest, Risk, Market Data, Trading, Research, Alternative Data, Documentation, About, Settings, and sign in and sign up screens.                                                                                     |
+| **Mobile app**           | React Native (Expo) app covering the same functional areas through bottom-tab and stacked navigation, Redux Toolkit state, and a light and dark theme. Alternative data appears inside the Research screen.                                                                       |
+| **Graceful degradation** | If the backend is unreachable, both clients fall back to a local demo session for account creation and sign in, and data screens show empty or placeholder states instead of failing.                                                                                             |
 
 ### Research tier
 
@@ -165,7 +165,7 @@ Base URL `http://localhost:8000`. Interactive docs are at `/docs` (Swagger) and 
 | Strategies       | `/api/v1/strategies`       | List, create, detail, update, delete, `{id}/activate`, `{id}/deactivate`, `backtest`, `backtests/{id}`, `{id}/backtests`, `{id}/performance`, `{id}/equity-curve` |
 | Risk             | `/api/v1/risk`             | `metrics`, `stress-scenarios`, `correlation-matrix`, `radar`                                                                                                      |
 | Backtest         | `/api/v1/backtest`         | Run a backtest (POST), list results for `{strategy_id}`                                                                                                           |
-| Market data      | `/api/v1/market-data`      | `quotes`, `batch-quotes`, `quote/{ticker}`, `history/{ticker}`, `historical/{ticker}`                                                                             |
+| Market data      | `/api/v1/market-data`      | `status`, `quotes`, `batch-quotes`, `quote/{ticker}`, `history/{ticker}`, `historical/{ticker}`                                                                   |
 | Trading          | `/api/v1/trading`          | `orders` (GET, POST), `orders/{id}` (GET, DELETE)                                                                                                                 |
 | Research         | `/api/v1/research`         | `papers`, `papers/{id}`                                                                                                                                           |
 | Alternative data | `/api/v1/alternative-data` | `sources`, `sources/{id}`                                                                                                                                         |
@@ -174,25 +174,25 @@ Unversioned aliases such as `/api/portfolio` exist for every group except tradin
 
 ## Testing
 
-| Suite     | Directory         | Run locally                   |
-| :-------- | :---------------- | :---------------------------- |
-| Backend   | `code/backend`    | `pytest`                      |
-| AI models | `code/ai_models`  | `PYTHONPATH=.. pytest tests/` |
-| Web       | `web-frontend`    | `npm test -- --run`           |
-| Mobile    | `mobile-frontend` | `npm test`                    |
+| Suite     | Directory        | Run locally                   |
+| :-------- | :--------------- | :---------------------------- |
+| Backend   | 425              | 424                           | 0   | 1   | Without the ML libraries, 11 tests fail or cannot be collected                                                            |
+| AI models | `code/ai_models` | `PYTHONPATH=.. pytest tests/` |
+| Web       | 30               | 26                            | 4   | 0   | All 4 failures are in `src/pages/Dashboard.test.tsx`: `localStorage` is undefined in the test environment (not yet fixed) |
+| Mobile    | 136              | 136                           | 0   | 0   | Run `npm ci` first                                                                                                        |
 
 Run each command from the directory shown. All four suites run in CI, and the backend job also re-runs the contract, security, and market-data tests as a separate step. Some tests are skipped when an optional library (TensorFlow or Stable-Baselines3) is not installed. See [CI/CD Pipeline](#cicd-pipeline).
 
 ### Test baseline
 
-Measured locally on 2026-12-18 (Python 3.12.3, Node 26.15) with the full `requirements.txt` installed, including PyTorch 2.16 (CPU), TensorFlow 2.16.2, Keras 3.15, Gymnasium and Stable-Baselines3.
+Measured locally on 2026-12-18 (Python 3.12.3, Node 26.15) with the full `requirements.txt` installed, including PyTorch 2.16 (CPU), TensorFlow 2.16.2, Keras 3.15, Gymnasium, Stable-Baselines3 and yfinance 0.2.66. Updated after Task 1. The backend suite runs offline: `conftest.py` sets `MARKET_DATA_SOURCE=synthetic`, and the Yahoo Finance code path is tested against a fake provider.
 
 | Suite     | Total | Passed | Failed | Skipped | Notes                                                                                                                     |
 | :-------- | ----: | -----: | -----: | ------: | :------------------------------------------------------------------------------------------------------------------------ |
-| Backend   |   401 |    400 |      0 |       1 | Without the ML libraries, 11 tests fail or cannot be collected                                                            |
+| Backend   |   425 |    424 |      0 |       1 | Without the ML libraries, 11 tests fail or cannot be collected                                                            |
 | AI models |   154 |    154 |      0 |       0 |                                                                                                                           |
-| Web       |    23 |     19 |      4 |       0 | All 4 failures are in `src/pages/Dashboard.test.tsx`: `localStorage` is undefined in the test environment (not yet fixed) |
-| Mobile    |   130 |    130 |      0 |       0 | Run `npm ci` first                                                                                                        |
+| Web       |    30 |     26 |      4 |       0 | All 4 failures are in `src/pages/Dashboard.test.tsx`: `localStorage` is undefined in the test environment (not yet fixed) |
+| Mobile    |   136 |    136 |      0 |       0 | Run `npm ci` first                                                                                                        |
 
 ## CI/CD Pipeline
 
@@ -233,6 +233,20 @@ Coverage reports are kept for 30 days and build artifacts for 7 days. The step-b
 ## Development Log
 
 Changes made on the `shassani` branch, one task at a time, newest first.
+
+### Task 1: Real, clearly labelled market data from Yahoo Finance (2026-12-18)
+
+Yahoo Finance through `yfinance` provides daily and intraday history and delayed quotes for free, with no API key. It was already in `requirements.txt` but its data almost never reached the app.
+
+- **History bug fixed.** `GET /market-data/history/{ticker}?days=N` asked Yahoo for N calendar days, received about 0.69 × N trading-day bars, and then discarded them for synthetic data because it expected exactly N bars. It now returns every trading day in the window (`days=30` gives about 21 bars). Three tests that asserted exactly 30 bars were corrected.
+- **Real quotes.** Quotes now use the latest Yahoo session's open, high, low, close and volume, plus `previousClose`, `change` and `changePercent` versus the previous close. They used to take only the last price and derive open, high and low as fixed percentages of it, and volume was always synthetic. `bid` and `ask` are now `null`, because free providers have no order book; they used to be invented.
+- **Every response names its source.** Quotes and bars carry `source` (`yahoo_finance`, `polygon` or `synthetic`) and `dataType` (`delayed`, `end_of_day` or `synthetic`). History responses also set `X-Data-Source` and `X-Data-Type` headers. Delayed data is never called real-time.
+- **Failure handling.** Quotes are cached for 60 s and daily history for 15 min, to stay inside Yahoo's informal rate limits. Each call has a timeout. After an error Yahoo is skipped for 60 s, or 5 min after a rate-limit response, and the app falls back to labelled synthetic data. Rows with missing or invalid prices are dropped. Unknown tickers return 404, invalid intervals and windows return 422, and intraday history is never synthesised (503 instead).
+- **New setting `MARKET_DATA_SOURCE`** (`auto`, `yahoo` or `synthetic`) and a new endpoint `GET /api/v1/market-data/status` that reports the active provider and its health. See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) and [docs/API.md](docs/API.md).
+- **Web app.** The hard-coded "Live market data" header label and "Markets open" dashboard badge are replaced by a badge showing the actual source, for example "Delayed · Yahoo Finance" or "Synthetic demo data". The Market data page shows real day change, "—" for bid and ask, whole-number volumes, and the source and session date under the table and chart.
+- **Mobile app.** The Market Data screen shows real day change and the data source.
+- **Tests.** 24 new backend tests (the Yahoo path against a fake provider: fallback, cool-down, rate limits, caching, unknown tickers, data cleaning, interval limits), 7 web tests and 6 mobile tests. The backend test suite no longer touches the network.
+- **Not changed yet.** Portfolio positions, risk metrics and backtests still use seeded or synthetic prices; for example the dashboard shows AAPL at its seeded $175.50 while Yahoo reports $328.73. Those are later tasks.
 
 ### Task 0: Working test environment and baseline (2026-12-18)
 

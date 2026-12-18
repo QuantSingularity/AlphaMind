@@ -9,6 +9,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { DataSourceBadge } from "../components/DataSourceBadge";
 import { useAuth } from "../contexts/AuthContext";
 import {
   usePortfolio,
@@ -102,9 +103,7 @@ export const Dashboard: React.FC = () => {
             Trading dashboard
           </h1>
         </div>
-        <Badge tone="pos">
-          <span className="h-1.5 w-1.5 rounded-full bg-pos" /> Markets open
-        </Badge>
+        <DataSourceBadge className="flex self-start sm:self-auto" />
       </div>
 
       {/* KPI cards */}

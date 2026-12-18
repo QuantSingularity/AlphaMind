@@ -4,14 +4,15 @@ AlphaMind is configured through environment variables. Defaults let the whole st
 
 ## Backend
 
-| Variable                  | Default                         | Purpose                                                                                                                                     |
-| :------------------------ | :------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------ |
-| `SECRET_KEY`              | dev placeholder                 | JWT signing key. Required (>= 32 chars) when `ENVIRONMENT` is `production`, `prod`, or `staging`; the app refuses to start otherwise.       |
-| `ENVIRONMENT` / `APP_ENV` | `development`                   | Environment name. Controls the secret hardening above.                                                                                      |
-| `JWT_EXPIRATION_HOURS`    | `24`                            | Token lifetime.                                                                                                                             |
-| `CORS_ORIGINS`            | `localhost:3000,3001,5173,8081` | Comma-separated allow-list. In addition, any `localhost`, `127.0.0.1`, or private LAN IP on any port is allowed in development via a regex. |
-| `DATABASE_URL`            | SQLite (`alphamind.db`)         | SQLAlchemy URL. Use a MySQL or PostgreSQL URL for those backends.                                                                           |
-| `POLYGON_API_KEY`         | unset                           | Enables the Polygon market-data connector. Yahoo Finance needs no key.                                                                      |
+| Variable                  | Default                         | Purpose                                                                                                                                      |
+| :------------------------ | :------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SECRET_KEY`              | dev placeholder                 | JWT signing key. Required (>= 32 chars) when `ENVIRONMENT` is `production`, `prod`, or `staging`; the app refuses to start otherwise.        |
+| `ENVIRONMENT` / `APP_ENV` | `development`                   | Environment name. Controls the secret hardening above.                                                                                       |
+| `JWT_EXPIRATION_HOURS`    | `24`                            | Token lifetime.                                                                                                                              |
+| `CORS_ORIGINS`            | `localhost:3000,3001,5173,8081` | Comma-separated allow-list. In addition, any `localhost`, `127.0.0.1`, or private LAN IP on any port is allowed in development via a regex.  |
+| `DATABASE_URL`            | SQLite (`alphamind.db`)         | SQLAlchemy URL. Use a MySQL or PostgreSQL URL for those backends.                                                                            |
+| `POLYGON_API_KEY`         | unset                           | Enables the Polygon market-data connector. Yahoo Finance needs no key.                                                                       |
+| `MARKET_DATA_SOURCE`      | `auto`                          | `auto`: Yahoo Finance, then Polygon, then labelled synthetic data. `yahoo`: Yahoo only, 503 when it is down. `synthetic`: offline demo data. |
 
 Set them inline or via a `.env` file in `code/backend`:
 

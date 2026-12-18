@@ -195,7 +195,21 @@ def test_market_quotes_contract():
     q = _first(r.json(), "GET /api/v1/market-data/quotes")
     _assert_fields(
         q,
-        ["ticker", "last", "bid", "ask", "volume", "open", "high", "low", "close"],
+        [
+            "ticker",
+            "last",
+            "bid",
+            "ask",
+            "volume",
+            "open",
+            "high",
+            "low",
+            "close",
+            "change",
+            "changePercent",
+            "source",
+            "dataType",
+        ],
         "quote",
     )
 
@@ -205,7 +219,22 @@ def test_market_history_contract():
     assert r.status_code == 200, r.text
     bar = _first(r.json(), "GET /api/v1/market-data/historical/AAPL")
     _assert_fields(
-        bar, ["timestamp", "open", "high", "low", "close", "volume"], "ohlcv"
+        bar,
+        ["timestamp", "open", "high", "low", "close", "volume", "source", "dataType"],
+        "ohlcv",
+    )
+    assert r.headers["X-Data-Source"] == bar["source"]
+    assert r.headers["X-Data-Type"] == bar["dataType"]
+
+
+def test_market_status_contract():
+    """The web header and mobile app read /status to label the data source."""
+    r = client.get("/api/v1/market-data/status")
+    assert r.status_code == 200, r.text
+    _assert_fields(
+        r.json(),
+        ["mode", "primarySource", "primaryDataType", "yahooAvailable"],
+        "market status",
     )
 
 

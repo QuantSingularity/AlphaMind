@@ -27,18 +27,31 @@ export interface StrategyParameters {
   [key: string]: string | number | boolean;
 }
 
+/** Which provider produced a quote or bar. */
+export type MarketDataSource = "yahoo_finance" | "polygon" | "synthetic";
+/** How fresh the data is. Yahoo Finance data is delayed, never real-time. */
+export type MarketDataType = "delayed" | "end_of_day" | "synthetic";
+
 export interface MarketData {
   ticker: string;
+  /** When the backend produced the quote (UTC). */
   timestamp: string;
-  bid: number;
-  ask: number;
+  /** Trading session the prices belong to (YYYY-MM-DD). */
+  asOf?: string | null;
+  /** Free providers have no order book, so bid/ask are usually null. */
+  bid: number | null;
+  ask: number | null;
   last: number;
   volume: number;
   high: number;
   low: number;
   open: number;
   close: number;
-  source?: string;
+  previousClose?: number | null;
+  change?: number | null;
+  changePercent?: number | null;
+  source?: MarketDataSource;
+  dataType?: MarketDataType;
 }
 
 export interface OHLCV {
@@ -48,6 +61,21 @@ export interface OHLCV {
   low: number;
   close: number;
   volume: number;
+  source?: MarketDataSource;
+  dataType?: MarketDataType;
+}
+
+export interface MarketDataStatus {
+  mode: "auto" | "yahoo" | "synthetic";
+  primarySource: MarketDataSource;
+  primaryDataType: MarketDataType;
+  yahooInstalled: boolean;
+  yahooAvailable: boolean;
+  polygonConfigured: boolean;
+  fallback?: string | null;
+  cooldownUntil?: string | null;
+  lastSuccess?: string | null;
+  lastError?: string | null;
 }
 
 export interface Position {

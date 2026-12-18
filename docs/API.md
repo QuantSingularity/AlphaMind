@@ -167,19 +167,32 @@ smaller field set: `finalCapital`, `totalReturn`, `sharpeRatio`, `maxDrawdown`,
 ```text
 GET /api/v1/market-data/quotes
 → [ {
-    "ticker", "timestamp", "bid", "ask", "last",
-    "volume", "high", "low", "open", "close",
-    "source": "live" | "synthetic"
+    "ticker", "timestamp", "asOf",
+    "last", "close", "open", "high", "low", "volume",
+    "previousClose", "change", "changePercent",
+    "bid": null, "ask": null,
+    "source": "yahoo_finance" | "polygon" | "synthetic",
+    "dataType": "delayed" | "end_of_day" | "synthetic"
   } ]
 
 GET /api/v1/market-data/quote/{ticker}
-→ single quote object (shape as above)
+→ single quote object (shape as above); 404 if the provider has no such ticker
 
-GET /api/v1/market-data/historical/{ticker}?days=90
-→ [ { "timestamp", "open", "high", "low", "close", "volume" } ]
+GET /api/v1/market-data/historical/{ticker}?days=90&interval=1d
+→ [ { "timestamp", "open", "high", "low", "close", "volume", "source", "dataType" } ]
+  headers: X-Data-Source, X-Data-Type
+
+GET /api/v1/market-data/status
+→ { "mode", "primarySource", "primaryDataType", "yahooInstalled",
+    "yahooAvailable", "polygonConfigured", "fallback",
+    "cooldownUntil", "lastSuccess", "lastError" }
 ```
 
-`source` reports whether the row came from a live connector (Yahoo Finance / Polygon) or the synthetic fallback.
+- `source` names the provider of every quote and bar, and `dataType` says how fresh it is. Yahoo Finance data is `delayed`, never real-time. Polygon (when `POLYGON_API_KEY` is set) serves the previous session, `end_of_day`. `synthetic` means generated demo prices, not market data.
+- `timestamp` on a quote is when the backend produced it; `asOf` is the trading session the prices belong to. `change` and `changePercent` are versus the previous close.
+- `bid` and `ask` are `null`: free providers do not supply an order book, and the API does not invent one.
+- `days` is a calendar-day window. Markets trade on weekdays only, so `days=30` returns about 21 daily bars. `interval` is `1d`, `1h` (at most 730 days) or `5m` (at most 60 days); other values return 422. Bars with missing prices are dropped.
+- When Yahoo Finance is unreachable or rate-limited, the backend skips it for a cool-down (60 s, or 5 min after a rate limit) and serves synthetic daily data, labelled as such. Intraday history is never synthesised: it returns 503 instead. Set `MARKET_DATA_SOURCE=yahoo` to get 503 rather than synthetic data (see [CONFIGURATION.md](CONFIGURATION.md)).
 
 ## Trading - `/api/v1/trading`
 

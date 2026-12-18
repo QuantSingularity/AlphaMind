@@ -6,6 +6,7 @@ import type {
   BacktestResult,
   LoginCredentials,
   MarketData,
+  MarketDataStatus,
   OHLCV,
   Order,
   Portfolio,
@@ -158,6 +159,13 @@ class ApiService {
   async getMarketData(): Promise<MarketData[]> {
     const response = await this.api.get<MarketData[]>(
       "/api/v1/market-data/quotes",
+    );
+    return response.data;
+  }
+
+  async getMarketDataStatus(): Promise<MarketDataStatus> {
+    const response = await this.api.get<MarketDataStatus>(
+      "/api/v1/market-data/status",
     );
     return response.data;
   }
