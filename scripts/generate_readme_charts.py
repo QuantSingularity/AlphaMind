@@ -458,7 +458,10 @@ def web_dataset(a: Analysis) -> dict:
 
     def rows(frame: pd.DataFrame, digits: int) -> list[dict]:
         return [
-            {"date": str(idx.date()), **{c: round(float(v), digits) for c, v in r.items()}}
+            {
+                "date": str(idx.date()),
+                **{c: round(float(v), digits) for c, v in r.items()},
+            }
             for idx, r in frame.iterrows()
         ]
 
@@ -483,7 +486,9 @@ def web_dataset(a: Analysis) -> dict:
                 "totalReturn": round(float(total), 4),
                 "annualisedReturn": round(float(ann), 4),
                 "annualisedVolatility": round(float(vol), 4),
-                "sharpeRatio": round(float(rets[t].mean() / rets[t].std(ddof=1) * np.sqrt(252)), 3),
+                "sharpeRatio": round(
+                    float(rets[t].mean() / rets[t].std(ddof=1) * np.sqrt(252)), 3
+                ),
                 "maxDrawdown": round(float(-(px / px.cummax() - 1).min()), 4),
             }
         )
