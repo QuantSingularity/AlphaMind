@@ -9,10 +9,10 @@ const features = [
     tag: "Data",
     tagColor: "#2563EB",
     description:
-      "Process satellite imagery, SEC filings, sentiment analysis, and social media data for comprehensive market insights.",
+      "Research modules for satellite imagery, SEC filings and sentiment. No live data feed is connected yet.",
     items: [
       "Satellite imagery processing",
-      "SEC 8K real-time monitoring",
+      "SEC filing parsers",
       "Earnings call NLP sentiment analysis",
       "Social media sentiment tracking",
     ],
@@ -24,7 +24,7 @@ const features = [
     tag: "Analytics",
     tagColor: "#2563EB",
     description:
-      "Leverage advanced machine learning models and quantitative techniques for alpha generation and strategy development.",
+      "Machine-learning models and quantitative techniques for strategy research, with backtests on real daily prices.",
     items: [
       "Machine learning factor models",
       "Regime switching detection",
@@ -35,16 +35,16 @@ const features = [
   {
     key: "exec",
     icon: "⚡",
-    title: "Execution Infrastructure",
-    tag: "Speed",
+    title: "Paper Trading",
+    tag: "Simulation",
     tagColor: "#DC2626",
     description:
-      "High-performance execution engine with smart order routing and adaptive algorithms.",
+      "A simulated trading desk at delayed market prices. No broker is connected.",
     items: [
-      "Microsecond latency arbitrage",
-      "Hawkes process liquidity forecasting",
-      "Smart order routing",
-      "Adaptive execution algorithms",
+      "MARKET, LIMIT and STOP paper orders",
+      "Hawkes liquidity research module",
+      "Fills move cash and positions",
+      "TWAP / VWAP research modules",
     ],
   },
   {
@@ -53,13 +53,12 @@ const features = [
     title: "Risk Management",
     tag: "Protection",
     tagColor: "#D97706",
-    description:
-      "Comprehensive risk assessment and mitigation framework with real-time monitoring.",
+    description: "Risk measured from a year of daily closes of your holdings.",
     items: [
-      "Bayesian VaR with regime adjustments",
-      "Counterparty credit risk (CVA/DVA)",
+      "Bayesian VaR research module",
+      "Historical VaR and CVaR",
       "Extreme scenario stress testing",
-      "Real-time risk monitoring",
+      "Sharpe, Sortino, drawdown and beta",
     ],
   },
   {
@@ -69,9 +68,9 @@ const features = [
     tag: "Intelligence",
     tagColor: "#7C3AED",
     description:
-      "Cutting-edge artificial intelligence and machine learning to gain a competitive edge in financial markets.",
+      "Research implementations you can train and evaluate inside backtests.",
     items: [
-      "Temporal Fusion Transformers",
+      "Transformer return forecaster",
       "Reinforcement Learning optimization",
       "Generative market simulation",
       "Attention-based time series analysis",
@@ -219,7 +218,7 @@ export default function FeaturesScreen() {
           Key <Text style={styles.headerAccent}>Features</Text>
         </Text>
         <Text style={styles.headerSubtitle}>
-          Comprehensive tools for institutional-grade quantitative trading
+          What works today and what is still a research module
         </Text>
       </View>
 

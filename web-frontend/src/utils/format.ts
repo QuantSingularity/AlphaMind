@@ -12,10 +12,12 @@ export const formatCurrency = (
   }).format(value);
 };
 
+/** A fraction as a percentage; "N/A" when the value was not measured. */
 export const formatPercentage = (
-  value: number,
+  value: number | null | undefined,
   decimals: number = 2,
 ): string => {
+  if (value == null || !Number.isFinite(value)) return "N/A";
   return `${(value * 100).toFixed(decimals)}%`;
 };
 

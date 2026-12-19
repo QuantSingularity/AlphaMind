@@ -114,7 +114,8 @@ class TestMarketDataEndpoints:
         assert response.status_code == 200
         data = response.json()
         assert isinstance(data, list)
-        assert len(data) == 30
+        # 30 calendar days hold ~21 trading days (weekdays only)
+        assert 20 <= len(data) <= 22
         record = data[0]
         assert "timestamp" in record
         assert "open" in record
@@ -122,6 +123,28 @@ class TestMarketDataEndpoints:
         assert "low" in record
         assert "close" in record
         assert "volume" in record
+
+    def test_quote_is_labelled_with_its_source(self):
+        # The test suite runs with MARKET_DATA_SOURCE=synthetic (see conftest).
+        data = client.get("/api/v1/market-data/quote/AAPL").json()
+        assert data["source"] == "synthetic"
+        assert data["dataType"] == "synthetic"
+        assert data["bid"] is None and data["ask"] is None
+
+    def test_status_endpoint(self):
+        response = client.get("/api/v1/market-data/status")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["mode"] == "synthetic"
+        assert data["primarySource"] == "synthetic"
+
+    def test_bad_interval_is_rejected(self):
+        response = client.get("/api/v1/market-data/history/AAPL?interval=1w")
+        assert response.status_code == 422
+
+    def test_intraday_window_limit_is_rejected(self):
+        response = client.get("/api/v1/market-data/history/AAPL?interval=5m&days=90")
+        assert response.status_code == 422
 
 
 class TestStrategyEndpoints:

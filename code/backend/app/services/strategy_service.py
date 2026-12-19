@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import json
 import logging
-import random
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List
@@ -54,46 +53,37 @@ class StrategyService:
     async def get_equity_curve(
         self, strategy_id: str, days: int = 90
     ) -> Dict[str, Any] | None:
-        """Build a deterministic equity curve for a strategy.
-
-        The curve is derived from the strategy's stored performance metrics
-        (total return / volatility) using a per-strategy seed so the result is
-        stable across requests. Returns the shape the web client expects:
-        ``{"strategyId": ..., "equityCurve": [{"day", "value", "benchmark"}]}``.
-        """
+        """The equity curve of the strategy's latest completed backtest that
+        stored one, as ``{day, value, benchmark}`` points. Empty, and says so,
+        until a backtest has run. ``days`` is kept for API compatibility."""
         s = await self._strategy_repo.get(strategy_id)
         if not s:
             return None
-
-        total_return = float(getattr(s, "total_return", 0.0) or 0.0)
-        volatility = float(getattr(s, "volatility", 0.1) or 0.1)
-        beta = float(getattr(s, "beta", 1.0) or 1.0)
-
-        rng = random.Random(strategy_id)
-        # Per-period drift so the curve ends near the stored total return.
-        drift = total_return / days if days else 0.0
-        daily_vol = volatility / (days**0.5) if days else 0.0
-        # Benchmark grows at a flat market rate, scaled down by the strategy beta.
-        bench_drift = (0.08 / days) if days else 0.0
-
-        value = 100.0
-        benchmark = 100.0
-        curve: List[Dict[str, Any]] = [
-            {"day": 0, "value": round(value, 2), "benchmark": round(benchmark, 2)}
+        runs = [
+            r
+            for r in await self._backtest_repo.get_by_strategy(strategy_id)
+            if r.status == "completed" and r.equity_curve_json
         ]
-        for day in range(1, days + 1):
-            value *= 1 + drift + rng.gauss(0, daily_vol)
-            benchmark *= (
-                1 + bench_drift + rng.gauss(0, daily_vol * 0.6 / max(beta, 0.1))
-            )
-            curve.append(
+        if not runs:
+            return {
+                "strategyId": strategy_id,
+                "equityCurve": [],
+                "basis": "Not yet measured: run a backtest for an equity curve",
+            }
+        latest = max(runs, key=lambda r: r.completed_at or r.created_at)
+        points = json.loads(latest.equity_curve_json)
+        return {
+            "strategyId": strategy_id,
+            "equityCurve": [
                 {
-                    "day": day,
-                    "value": round(value, 2),
-                    "benchmark": round(benchmark, 2),
+                    "day": p["date"],
+                    "value": p["equity"],
+                    "benchmark": p.get("benchmark"),
                 }
-            )
-        return {"strategyId": strategy_id, "equityCurve": curve}
+                for p in points
+            ],
+            "basis": (f"Latest backtest, {latest.start_date} to {latest.end_date}"),
+        }
 
     async def create_strategy(
         self,
@@ -109,14 +99,6 @@ class StrategyService:
             strategy_type=strategy_type,
             parameters_json=json.dumps(parameters or {}),
             status="paused",
-            sharpe_ratio=0.0,
-            max_drawdown=0.0,
-            profit_factor=0.0,
-            win_rate=0.0,
-            total_return=0.0,
-            volatility=0.0,
-            alpha=0.0,
-            beta=1.0,
         )
         return self._strategy_to_dict(strategy)
 
@@ -182,15 +164,31 @@ class StrategyService:
         backtest_id: str,
         final_capital: float,
         total_return: float,
-        sharpe_ratio: float,
+        sharpe_ratio: float | None,
         max_drawdown: float,
-        total_trades: int,
-        win_rate: float,
+        total_trades: int | None,
+        win_rate: float | None,
+        equity_curve: List[Dict[str, Any]] | None = None,
     ) -> Dict[str, Any] | None:
         """Mark a backtest as completed with its results."""
+        curve_json = (
+            json.dumps(
+                [
+                    {
+                        "date": p["date"],
+                        "equity": p["equity"],
+                        "benchmark": p.get("benchmark"),
+                    }
+                    for p in equity_curve
+                ]
+            )
+            if equity_curve
+            else None
+        )
         updated = await self._backtest_repo.update(
             backtest_id,
             status="completed",
+            equity_curve_json=curve_json,
             final_capital=final_capital,
             total_return=total_return,
             sharpe_ratio=sharpe_ratio,
@@ -199,6 +197,17 @@ class StrategyService:
             win_rate=win_rate,
             completed_at=datetime.now(timezone.utc),
         )
+        if updated is not None:
+            # The strategy card shows its latest measured backtest (feed
+            # prices). Figures a backtest does not produce stay empty.
+            await self._strategy_repo.update(
+                updated.strategy_id,
+                sharpe_ratio=sharpe_ratio,
+                max_drawdown=max_drawdown,
+                win_rate=win_rate,
+                total_return=total_return,
+                **_beta_alpha_from_curve(equity_curve),
+            )
         return self._backtest_to_dict(updated) if updated else None
 
     async def mark_backtest_running(self, backtest_id: str) -> Dict[str, Any] | None:
@@ -271,6 +280,23 @@ class StrategyService:
         }
 
 
+def _beta_alpha_from_curve(
+    curve: List[Dict[str, Any]] | None,
+) -> Dict[str, float | None]:
+    """Beta and annualised alpha (0% risk-free rate) of the run's daily
+    returns against its own benchmark: SPY buy-and-hold for single-asset
+    strategies, an equal-weight buy-and-hold of the same stocks for rl_agent.
+    None when the curve has no benchmark or too few days."""
+    from app.services import metrics
+
+    if not curve or any(p.get("benchmark") is None for p in curve):
+        return {"beta": None, "alpha": None}
+    r = metrics.daily_returns([p["equity"] for p in curve])
+    b = metrics.daily_returns([p["benchmark"] for p in curve])
+    out = metrics.beta_alpha(r, b)
+    return {k: (None if v is None else round(v, 4)) for k, v in out.items()}
+
+
 async def run_backtest_in_background(
     backtest_id: str,
     strategy_id: str,
@@ -278,6 +304,7 @@ async def run_backtest_in_background(
     end_date: str,
     initial_capital: float,
     session_factory: Any = None,
+    market: Any = None,
 ) -> None:
     """Actually run a backtest and write its result back to the DB.
 
@@ -295,6 +322,7 @@ async def run_backtest_in_background(
     """
     import asyncio
 
+    from app.services.backtest_prices import FEED_STRATEGIES, run_on_feed
     from app.services.backtest_runner import run_backtest
 
     if session_factory is None:
@@ -320,17 +348,43 @@ async def run_backtest_in_background(
             except (json.JSONDecodeError, TypeError):
                 parameters = {}
 
-            # run_backtest is synchronous and can run for tens of seconds
-            # (RL training, forecaster training) - push it to a worker
-            # thread so it doesn't block the event loop for other requests.
-            result = await asyncio.to_thread(
-                run_backtest,
-                strategy_type=strategy_type,
-                parameters=parameters,
-                start_date=start_date,
-                end_date=end_date,
-                initial_capital=initial_capital,
-            )
+            if strategy_type in FEED_STRATEGIES:
+                # Same feed prices as POST /api/v1/backtest/.
+                if market is None:
+                    from app.services import get_market_data_service
+
+                    market = await get_market_data_service()
+                full = (
+                    await run_on_feed(
+                        market,
+                        strategy_type,
+                        parameters,
+                        start_date,
+                        end_date,
+                        initial_capital,
+                    )
+                )["stats"]
+                result = {
+                    "final_capital": full["finalCapital"],
+                    "total_return": full["totalReturn"],
+                    "sharpe_ratio": full["sharpeRatio"],
+                    "max_drawdown": full["maxDrawdown"],
+                    "total_trades": full["totalTrades"],
+                    "win_rate": full["winRate"],
+                    "equity_curve": full.get("equityCurve"),
+                }
+            else:
+                # run_backtest is synchronous and can run for tens of seconds
+                # (RL training, forecaster training) - push it to a worker
+                # thread so it doesn't block the event loop for other requests.
+                result = await asyncio.to_thread(
+                    run_backtest,
+                    strategy_type=strategy_type,
+                    parameters=parameters,
+                    start_date=start_date,
+                    end_date=end_date,
+                    initial_capital=initial_capital,
+                )
 
             await service.complete_backtest(
                 backtest_id,
@@ -340,6 +394,7 @@ async def run_backtest_in_background(
                 max_drawdown=result["max_drawdown"],
                 total_trades=result["total_trades"],
                 win_rate=result["win_rate"],
+                equity_curve=result.get("equity_curve"),
             )
             await session.commit()
         except Exception as exc:  # noqa: BLE001 - always record, never crash the worker

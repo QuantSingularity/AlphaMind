@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import apiService from "../services/api";
+import apiService, { SESSION_EXPIRED_EVENT } from "../services/api";
 import type {
   AuthResponse,
   LoginCredentials,
@@ -21,7 +21,7 @@ interface AuthContextValue {
   isInitializing: boolean;
   login: (credentials: LoginCredentials) => Promise<void>;
   register: (payload: RegisterPayload) => Promise<void>;
-  loginDemo: () => void;
+  loginDemo: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -116,13 +116,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const loginDemo = useCallback(() => {
-    const res: AuthResponse = {
-      token: `demo.${Date.now()}`,
-      user: DEMO_USER,
-    };
-    persistSession(res);
-    setUser(res.user);
+  const loginDemo = useCallback(async () => {
+    try {
+      // A real token for the backend's demo user (development only).
+      const res = await apiService.demoLogin();
+      persistSession(res);
+      setUser(res.user);
+    } catch (err) {
+      const code = (err as { code?: string })?.code;
+      if (code !== "ERR_NETWORK" && code !== "UNKNOWN_ERROR") throw err;
+      // No backend: an offline, local-only demo session.
+      const res: AuthResponse = {
+        token: `demo.${Date.now()}`,
+        user: DEMO_USER,
+      };
+      persistSession(res);
+      setUser(res.user);
+    }
+  }, []);
+
+  // The API rejected the stored token: drop back to signed out.
+  useEffect(() => {
+    const onExpired = () => setUser(null);
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
   }, []);
 
   const logout = useCallback(async () => {

@@ -4,7 +4,6 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
   PolarAngleAxis,
   PolarGrid,
   PolarRadiusAxis,
@@ -24,14 +23,17 @@ import {
 } from "../hooks/usePortfolioPerformance";
 import { useChartPalette, chartTooltipStyle } from "../hooks/useChartPalette";
 
-const CELL_COLORS = ["#ef4444", "#f97316", "#eab308", "#22c55e", "#3b82f6"];
-
 const heatColor = (v: number) => {
   if (v >= 0.8) return "bg-neg-soft text-neg";
   if (v >= 0.6) return "bg-warn-soft text-warn";
   if (v >= 0.4) return "bg-surface-2 text-ink-muted";
   return "bg-pos-soft text-pos";
 };
+
+/** A measured value, or "N/A" when the backend could not measure it. */
+function fmt(v: number | null | undefined, f: (n: number) => string): string {
+  return v == null ? "N/A" : f(v);
+}
 
 export const RiskManagement: React.FC = () => {
   const [activeTab, setActiveTab] = useState<
@@ -61,11 +63,15 @@ export const RiskManagement: React.FC = () => {
     name: string;
     pnl: number;
     duration: string;
-    recovery: string;
-    portfolioImpact: number;
+    portfolioImpact: number | null;
+    holdingsImpact?: number | null;
+    basis?: string;
   }[];
   const corrData = (correlationMatrix ?? []) as Record<string, unknown>[];
-  const radarData = (riskRadar ?? []) as { metric: string; value: number }[];
+  // Only measured scores are drawn; unmeasured ones come back as null.
+  const radarData = (
+    (riskRadar ?? []) as { metric: string; value: number | null }[]
+  ).filter((d): d is { metric: string; value: number } => d.value != null);
   const assets =
     corrData.length > 0
       ? Object.keys(corrData[0]).filter((k) => k !== "asset")
@@ -104,42 +110,48 @@ export const RiskManagement: React.FC = () => {
             {[
               {
                 label: "1-Day VaR (95%)",
-                value: `${metrics.var.toFixed(2)}%`,
+                value: fmt(metrics.var, (v) => `${v.toFixed(2)}%`),
                 desc: "of NAV",
               },
               {
                 label: "CVaR (95%)",
-                value: `${metrics.cvar.toFixed(2)}%`,
+                value: fmt(metrics.cvar, (v) => `${v.toFixed(2)}%`),
                 desc: "of NAV",
               },
               {
                 label: "Sharpe Ratio",
-                value: metrics.sharpeRatio.toFixed(2),
+                value: fmt(metrics.sharpeRatio, (v) => v.toFixed(2)),
                 desc: "annualised",
               },
               {
                 label: "Sortino Ratio",
-                value: metrics.sortinoRatio.toFixed(2),
+                value: fmt(metrics.sortinoRatio, (v) => v.toFixed(2)),
                 desc: "annualised",
               },
               {
                 label: "Max Drawdown",
-                value: `${(metrics.maxDrawdown * 100).toFixed(1)}%`,
-                desc: "historical",
+                value: fmt(
+                  metrics.maxDrawdown,
+                  (v) => `-${(v * 100).toFixed(1)}%`,
+                ),
+                desc: "past year",
               },
               {
                 label: "Portfolio Beta",
-                value: metrics.beta.toFixed(2),
-                desc: "vs S&P 500",
+                value: fmt(metrics.beta, (v) => v.toFixed(2)),
+                desc: "vs SPY",
               },
               {
                 label: "Correlation",
-                value: metrics.correlation.toFixed(2),
+                value: fmt(metrics.correlation, (v) => v.toFixed(2)),
                 desc: "avg cross-asset",
               },
               {
                 label: "Annualised Vol",
-                value: `${(metrics.volatility * 100).toFixed(1)}%`,
+                value: fmt(
+                  metrics.volatility,
+                  (v) => `${(v * 100).toFixed(1)}%`,
+                ),
                 desc: "realised",
               },
             ].map((m) => (
@@ -195,9 +207,18 @@ export const RiskManagement: React.FC = () => {
 
       {activeTab === "stress" && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {scenarios.map((s) => (
-              <div key={s.name} className="am-card p-5">
+          <p className="text-sm text-ink-muted">
+            Historical S&amp;P 500 falls applied to your current holdings. Cash
+            is unaffected. {scenarios[0]?.basis ? `${scenarios[0].basis}.` : ""}{" "}
+            These are past events, not forecasts.
+          </p>
+          <div className="am-stagger grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {scenarios.map((s, i) => (
+              <div
+                key={s.name}
+                className="am-card p-5"
+                style={{ "--i": i } as React.CSSProperties}
+              >
                 <h3 className="text-sm font-semibold text-ink">{s.name}</h3>
                 <p
                   className={`text-2xl font-bold mt-2 ${s.pnl < 0 ? "text-neg" : "text-pos"}`}
@@ -207,13 +228,15 @@ export const RiskManagement: React.FC = () => {
                 <p className="text-xs text-ink-faint mt-1">
                   Portfolio impact:{" "}
                   <span className="font-medium text-neg">
-                    {s.portfolioImpact.toFixed(1)}%
+                    {s.portfolioImpact == null
+                      ? "N/A"
+                      : `${s.portfolioImpact.toFixed(1)}%`}
                   </span>
                 </p>
-                <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-ink-muted">
-                  <span>Duration: {s.duration}</span>
-                  <span>Recovery: {s.recovery}</span>
-                </div>
+                <p className="mt-3 text-xs text-ink-muted">{s.duration}</p>
+                {s.name === "Three-sigma down day" && s.basis && (
+                  <p className="mt-1 text-xs text-ink-faint">{s.basis}</p>
+                )}
               </div>
             ))}
           </div>
@@ -245,14 +268,14 @@ export const RiskManagement: React.FC = () => {
                     contentStyle={chartTooltipStyle(palette)}
                     formatter={(v) => [formatCurrency(Number(v)), "P&L"]}
                   />
-                  <Bar dataKey="pnl" radius={[0, 4, 4, 0]}>
-                    {scenarios.map((_, i) => (
-                      <Cell
-                        key={i}
-                        fill={CELL_COLORS[Math.min(i, CELL_COLORS.length - 1)]}
-                      />
-                    ))}
-                  </Bar>
+                  {/* One measure, one colour: every bar is a loss. Losses run
+                      left, so the rounded end is on the left. */}
+                  <Bar
+                    dataKey="pnl"
+                    fill={palette.neg}
+                    radius={[4, 0, 0, 4]}
+                    barSize={18}
+                  />
                 </BarChart>
               </ResponsiveContainer>
             </div>

@@ -5,10 +5,10 @@ import { BrandLockup } from "./Brand";
 import { ThemeToggle } from "./ThemeToggle";
 
 const highlights = [
-  "Temporal Fusion Transformers for multi-horizon forecasting",
-  "Reinforcement learning portfolio optimization",
-  "Real-time alternative data and sentiment fusion",
-  "Bayesian VaR with regime-aware stress testing",
+  "Backtests on real daily prices (delayed, from Yahoo Finance)",
+  "Reinforcement-learning portfolio agent and a transformer forecaster",
+  "Paper trading with simulated fills: no broker, no real money",
+  "Historical VaR, beta and stress tests from measured returns",
 ];
 
 export const AuthScreen: React.FC<{
@@ -18,7 +18,7 @@ export const AuthScreen: React.FC<{
 }> = ({ title, subtitle, children }) => (
   <div className="flex min-h-screen bg-canvas">
     {/* Brand panel */}
-    <div className="relative hidden w-1/2 overflow-hidden bg-[#080d18] lg:block">
+    <div className="am-dark-scope relative hidden w-1/2 overflow-hidden lg:block">
       <div className="am-grid-bg absolute inset-0 opacity-40" />
       <div
         className="absolute -left-24 top-1/3 h-96 w-96 rounded-full blur-3xl"
@@ -39,20 +39,20 @@ export const AuthScreen: React.FC<{
           <BrandLockup />
         </Link>
         <div>
-          <p className="font-mono text-xs font-semibold uppercase tracking-[0.2em] text-[#22d3ee]">
-            Quant Terminal
+          <p className="font-mono text-xs font-semibold uppercase tracking-[0.2em] text-accent">
+            Quant research
           </p>
-          <h2 className="mt-4 max-w-md font-display text-4xl font-bold leading-tight text-white">
-            Trade the signal, not the noise.
+          <h2 className="mt-4 max-w-md font-display text-4xl font-bold leading-tight text-ink">
+            Test the idea before you trust it.
           </h2>
           <ul className="mt-8 space-y-3">
             {highlights.map((h) => (
               <li
                 key={h}
-                className="flex items-start gap-3 text-sm text-[#aeb9d0]"
+                className="flex items-start gap-3 text-sm text-ink-muted"
               >
                 <svg
-                  className="mt-0.5 h-5 w-5 flex-shrink-0 text-[#22d3ee]"
+                  className="mt-0.5 h-5 w-5 flex-shrink-0 text-accent"
                   fill="none"
                   viewBox="0 0 24 24"
                   strokeWidth={2}
@@ -69,7 +69,7 @@ export const AuthScreen: React.FC<{
             ))}
           </ul>
         </div>
-        <p className="font-mono text-xs text-[#5b6a87]">
+        <p className="font-mono text-xs text-ink-faint">
           AlphaMind &copy; {new Date().getFullYear()}
         </p>
       </div>

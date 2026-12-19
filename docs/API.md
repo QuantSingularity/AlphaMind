@@ -10,7 +10,8 @@ All endpoints exist under a versioned prefix (`/api/v1/...`). Non-versioned alia
 
 - Requests and responses are JSON.
 - Money and ratios are numbers, not strings. Percentages in `allocation` are 0–100; fractions like `maxDrawdown` and `volatility` are 0–1 unless noted.
-- The data endpoints (portfolio, strategies, risk, backtest, market data, trading, research, alternative data) are currently open. Authentication applies to `/api/auth`.
+- Every data endpoint (portfolio, strategies, risk, backtest, market data, trading, alternative data) requires `Authorization: Bearer <token>` and returns 401 without a valid one. Get a token from `POST /api/auth/login` or `POST /api/auth/register`; in development `POST /api/auth/demo` returns one for a shared demo user (404 in production and staging). Only `/health`, `/api/auth/*` and the research library (`/api/v1/research/*`, published references) are open.
+- Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`; all but `/docs`, `/redoc` and `/openapi.json` also carry `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`.
 
 ## Health
 
@@ -51,6 +52,7 @@ POST /api/auth/login
 ```text
 POST /api/auth/refresh   → { "token": "<jwt>" }
 GET  /api/auth/profile   → { "id", "email", "name" }
+POST /api/auth/demo      → { "token", "user" }   (development only)
 ```
 
 ## Portfolio - `/api/v1/portfolio`
@@ -58,11 +60,15 @@ GET  /api/auth/profile   → { "id", "email", "name" }
 ```text
 GET /api/v1/portfolio/
 → {
+    "id": string, "name": string,
     "totalValue": number,
-    "cash": number,
-    "dailyPnL": number,
+    "cash": number,                 // stored paper cash
+    "initialCapital": number,
+    "dailyPnL": number | null,      // null when a previous close is missing
     "totalPnL": number,
-    "allocation": [ { "ticker": string, "value": number, "percentage": number } ]
+    "allocation": [ { "ticker": string, "value": number, "percentage": number } ],
+    "priceSource": string,          // e.g. "yahoo_finance (delayed)", "stored"
+    "pricesAsOf": string | null
   }
 
 GET /api/v1/portfolio/positions
@@ -74,9 +80,12 @@ GET /api/v1/portfolio/holdings
 GET /api/v1/portfolio/performance
 → {
     "equityCurve": [ { "timestamp": string, "value": number } ],
-    "metrics": { "sharpeRatio": number, ... }
+    "metrics": { "sharpeRatio": number, ... },
+    "basis": string   // current holdings at past closes; not past trading
   }
 ```
+
+Every signed-in user has one paper portfolio, created on first use with $100,000 of paper cash. Another user's portfolio, position or order ID returns 404.
 
 ## Strategies - `/api/v1/strategies`
 
@@ -91,30 +100,44 @@ GET /api/v1/strategies/
   } ]
 
 GET /api/v1/strategies/{id}/equity-curve
-→ { "equityCurve": [ { "day": number, "value": number, "benchmark": number } ] }
+→ { "equityCurve": [ { "day": "YYYY-MM-DD", "value": number, "benchmark": number } ], "basis" }
 ```
+
+The curve of the strategy's latest completed backtest (stored with the run since migration 009); empty, with `basis` "Not yet measured…", until one has run. `POST /api/v1/backtest/` now stores its run like `POST /api/v1/strategies/backtest` does, so the strategy's figures and curve update after either.
 
 ## Risk - `/api/v1/risk`
 
 ```text
 GET /api/v1/risk/metrics
-→ {
-    "var": number,           // value at risk (% of NAV)
-    "cvar": number,
+→ {                          // every field: number | null (null = not measurable)
+    "var": number,           // historical 1-day 95% VaR, % of portfolio value
+    "cvar": number,          // average loss beyond VaR, % of portfolio value
     "sharpeRatio": number,
     "sortinoRatio": number,
-    "maxDrawdown": number,   // fraction
-    "beta": number,
-    "correlation": number,
-    "volatility": number     // fraction
+    "maxDrawdown": number,   // positive fraction
+    "beta": number,          // vs SPY
+    "correlation": number,   // value-weighted average pairwise correlation
+    "volatility": number     // annualised fraction
   }
 
 GET /api/v1/risk/stress-scenarios
 → [ { "name", "pnl", "duration", "recovery", "portfolioImpact" } ]
 
 GET /api/v1/risk/radar
-→ [ { "metric": string, "value": number } ]
+→ [ { "metric": string, "value": number | null } ]
 ```
+
+Risk figures are measured from a year of daily closes of the current holdings (plus cash), the same curve as `GET /api/v1/portfolio/performance?timeframe=1Y`, so both endpoints report the same Sharpe, Sortino, drawdown, volatility and beta.
+
+### Metric definitions
+
+All services use `code/backend/app/services/metrics.py`:
+
+- 252 trading days a year; risk-free rate 0%; sample standard deviation.
+- Sortino uses the downside deviation over all days; VaR and CVaR are historical, one-day, 95%.
+- Max drawdown is a positive fraction everywhere.
+- Backtest `totalTrades`, `winRate`, `profitFactor`, `avgWin` and `avgLoss` are over completed round trips, after costs.
+- A value that cannot be measured is `null`, never a stand-in default.
 
 ## Backtest - `/api/v1/backtest`
 
@@ -167,23 +190,36 @@ smaller field set: `finalCapital`, `totalReturn`, `sharpeRatio`, `maxDrawdown`,
 ```text
 GET /api/v1/market-data/quotes
 → [ {
-    "ticker", "timestamp", "bid", "ask", "last",
-    "volume", "high", "low", "open", "close",
-    "source": "live" | "synthetic"
+    "ticker", "timestamp", "asOf",
+    "last", "close", "open", "high", "low", "volume",
+    "previousClose", "change", "changePercent",
+    "bid": null, "ask": null,
+    "source": "yahoo_finance" | "polygon" | "synthetic",
+    "dataType": "delayed" | "end_of_day" | "synthetic"
   } ]
 
 GET /api/v1/market-data/quote/{ticker}
-→ single quote object (shape as above)
+→ single quote object (shape as above); 404 if the provider has no such ticker
 
-GET /api/v1/market-data/historical/{ticker}?days=90
-→ [ { "timestamp", "open", "high", "low", "close", "volume" } ]
+GET /api/v1/market-data/historical/{ticker}?days=90&interval=1d
+→ [ { "timestamp", "open", "high", "low", "close", "volume", "source", "dataType" } ]
+  headers: X-Data-Source, X-Data-Type
+
+GET /api/v1/market-data/status
+→ { "mode", "primarySource", "primaryDataType", "yahooInstalled",
+    "yahooAvailable", "polygonConfigured", "fallback",
+    "cooldownUntil", "lastSuccess", "lastError" }
 ```
 
-`source` reports whether the row came from a live connector (Yahoo Finance / Polygon) or the synthetic fallback.
+- `source` names the provider of every quote and bar, and `dataType` says how fresh it is. Yahoo Finance data is `delayed`, never real-time. Polygon (when `POLYGON_API_KEY` is set) serves the previous session, `end_of_day`. `synthetic` means generated demo prices, not market data.
+- `timestamp` on a quote is when the backend produced it; `asOf` is the trading session the prices belong to. `change` and `changePercent` are versus the previous close.
+- `bid` and `ask` are `null`: free providers do not supply an order book, and the API does not invent one.
+- `days` is a calendar-day window. Markets trade on weekdays only, so `days=30` returns about 21 daily bars. `interval` is `1d`, `1h` (at most 730 days) or `5m` (at most 60 days); other values return 422. Bars with missing prices are dropped.
+- When Yahoo Finance is unreachable or rate-limited, the backend skips it for a cool-down (60 s, or 5 min after a rate limit) and serves synthetic daily data, labelled as such. Intraday history is never synthesised: it returns 503 instead. Set `MARKET_DATA_SOURCE=yahoo` to get 503 rather than synthetic data (see [CONFIGURATION.md](CONFIGURATION.md)).
 
 ## Trading - `/api/v1/trading`
 
-Trading is simulated in-process; there is no live broker.
+Trading is simulated in-process (paper trading); there is no live broker.
 
 ```text
 GET    /api/v1/trading/orders            → [ Order ]
@@ -207,16 +243,21 @@ Order:
 }
 ```
 
-`MARKET` orders fill immediately and cannot be cancelled. `LIMIT` and `STOP` orders stay `pending` and can be cancelled with `DELETE`.
+Paper trading only; no order reaches a broker.
+
+- `MARKET` orders fill at once at the latest feed price plus 0.05% slippage (the submitted `price` is used only when no feed price exists) and cannot be cancelled.
+- `LIMIT` and `STOP` orders stay `pending` until the latest price crosses them (BUY LIMIT at or below, SELL LIMIT at or above, BUY STOP at or above, SELL STOP at or below). They are checked when placed and whenever the portfolio or the order list is read, and can be cancelled with `DELETE` while pending.
+- A fill moves the portfolio's cash and positions. Not enough cash or shares returns 400 with the reason (no short selling); a pending order that triggers without enough cash or shares becomes `rejected`.
+- Status values: `pending`, `filled`, `cancelled`, `rejected`.
 
 ## Research - `/api/v1/research`
 
 ```text
 GET /api/v1/research/papers
-→ [ { "id", "title", "authors": [string], "abstract", "category", "year", "url?" } ]
+→ [ { "id", "title", "authors": [string], "abstract", "category", "year", "url", "usedIn" } ]
 ```
 
-Also available as `/api/research/papers`.
+Public, no token needed. Published papers the implemented code is based on: `url` links to the paper (arXiv or DOI) and `usedIn` is the repository file that uses it. `abstract` is a one-line note on how AlphaMind uses the paper, not the paper's abstract. Also available as `/api/research/papers`.
 
 ## Alternative Data - `/api/v1/alternative-data`
 
@@ -225,11 +266,17 @@ GET /api/v1/alternative-data/sources
 → [ {
     "id", "name",
     "type": "satellite" | "sentiment" | "sec" | "social",
-    "status": "active" | "inactive",
-    "lastUpdate", "dataPoints",
-    "description?", "latency?"
+    "status": "not_connected",
+    "lastUpdate": null, "dataPoints": null, "latency": null,
+    "description", "module", "requires"
   } ]
+GET /api/v1/alternative-data/{source_id}
+→ []
 ```
+
+No alternative-data provider is connected, so every source is `not_connected` with no counts, update time or latency, and the records endpoint returns an empty list. `module` is the research code's file and `requires` says what a live feed needs (a provider account and key).
+
+`GET /api/v1/risk/stress-scenarios` returns `{ "name", "pnl", "portfolioImpact", "holdingsImpact", "duration", "recovery": null, "basis" }`: documented S&P 500 falls scaled by the holdings' measured beta vs SPY (one for one when beta cannot be measured, which `basis` says), plus a one-day three-sigma move from measured volatility.
 
 ## CORS
 

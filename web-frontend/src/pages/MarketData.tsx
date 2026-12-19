@@ -22,6 +22,20 @@ import {
   formatNumber,
   getColorForValue,
 } from "../utils/format";
+import { describeSource } from "../utils/marketDataSource";
+import type { MarketData as Quote } from "../types";
+
+/** Day change vs the previous close; falls back to change since the open. */
+function dayChangePercent(q: Quote): number | null {
+  if (q.changePercent != null) return q.changePercent;
+  if (q.previousClose)
+    return ((q.last - q.previousClose) / q.previousClose) * 100;
+  if (q.open) return ((q.last - q.open) / q.open) * 100;
+  return null;
+}
+
+const priceOrDash = (value: number | null | undefined) =>
+  value == null ? "—" : formatCurrency(value);
 
 export const MarketData: React.FC = () => {
   const { data: quotes, isLoading, isError, refetch } = useMarketQuotes();
@@ -33,6 +47,22 @@ export const MarketData: React.FC = () => {
     selected ?? (quotes && quotes.length > 0 ? quotes[0].ticker : null);
 
   const { data: history } = useMarketHistory(effectiveSelected, 90);
+
+  // Label the table and chart with where their numbers came from.
+  const quoteSource = quotes?.length
+    ? describeSource(quotes[0].source, quotes[0].dataType)
+    : null;
+  const mixedSources = (quotes ?? []).some(
+    (q) => q.source !== quotes?.[0]?.source,
+  );
+  const latestAsOf = (quotes ?? [])
+    .map((q) => q.asOf)
+    .filter(Boolean)
+    .sort()
+    .pop();
+  const historySource = history?.length
+    ? describeSource(history[0].source, history[0].dataType)
+    : null;
 
   const chartData = useMemo(
     () =>
@@ -51,7 +81,7 @@ export const MarketData: React.FC = () => {
       <SectionHeading
         eyebrow="Markets"
         title="Market data"
-        subtitle="Live quotes and price history across the tracked universe."
+        subtitle="Delayed quotes and daily price history across the tracked universe."
       />
 
       {isLoading && (
@@ -96,9 +126,7 @@ export const MarketData: React.FC = () => {
                   </thead>
                   <tbody>
                     {quotes!.map((q) => {
-                      const change = q.open
-                        ? ((q.last - q.open) / q.open) * 100
-                        : 0;
+                      const change = dayChangePercent(q);
                       const active = q.ticker === effectiveSelected;
                       return (
                         <tr
@@ -115,19 +143,20 @@ export const MarketData: React.FC = () => {
                             {formatCurrency(q.last)}
                           </td>
                           <td
-                            className={`px-4 py-3 text-right font-mono tabular-nums ${getColorForValue(change)}`}
+                            className={`px-4 py-3 text-right font-mono tabular-nums ${change == null ? "text-ink-muted" : getColorForValue(change)}`}
                           >
-                            {change >= 0 ? "+" : ""}
-                            {change.toFixed(2)}%
+                            {change == null
+                              ? "—"
+                              : `${change >= 0 ? "+" : ""}${change.toFixed(2)}%`}
                           </td>
                           <td className="px-4 py-3 text-right font-mono tabular-nums text-ink-muted">
-                            {formatCurrency(q.bid)}
+                            {priceOrDash(q.bid)}
                           </td>
                           <td className="px-4 py-3 text-right font-mono tabular-nums text-ink-muted">
-                            {formatCurrency(q.ask)}
+                            {priceOrDash(q.ask)}
                           </td>
                           <td className="px-4 py-3 text-right font-mono tabular-nums text-ink-muted">
-                            {formatNumber(q.volume)}
+                            {formatNumber(q.volume, 0)}
                           </td>
                         </tr>
                       );
@@ -135,6 +164,18 @@ export const MarketData: React.FC = () => {
                   </tbody>
                 </table>
               </div>
+              {quoteSource && (
+                <p
+                  className="border-t border-line px-4 py-3 text-xs text-ink-faint"
+                  title={quoteSource.description}
+                  data-testid="quotes-source"
+                >
+                  Source: {mixedSources ? "mixed providers" : quoteSource.label}
+                  {latestAsOf ? ` · as of ${latestAsOf}` : ""}. Change is versus
+                  the previous close. Bid and ask are not provided by free data
+                  sources.
+                </p>
+              )}
             </div>
           </div>
 
@@ -202,6 +243,19 @@ export const MarketData: React.FC = () => {
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>
+              )}
+              {historySource && (
+                <p
+                  className="mt-3 text-xs text-ink-faint"
+                  title={historySource.description}
+                  data-testid="history-source"
+                >
+                  Daily closes
+                  {history?.[0]?.source === "yahoo_finance"
+                    ? ", adjusted for splits and dividends"
+                    : ""}
+                  . Source: {historySource.label}.
+                </p>
               )}
             </div>
           </div>

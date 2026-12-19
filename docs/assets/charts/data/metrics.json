@@ -1,0 +1,82 @@
+{
+  "period": "2021-01-04 to 2025-12-31",
+  "instrument": "SPY",
+  "initialCapital": 100000.0,
+  "costs": "0.1% commission and 1 bp slippage per trade (strategies only)",
+  "execution": "Signals use each day's close; orders fill at that close",
+  "sharpe": "Annualised mean daily return / annualised volatility, risk-free rate 0",
+  "strategies": [
+    {
+      "strategy": "Buy and hold SPY (benchmark)",
+      "type": "benchmark",
+      "rule": "Buy on the first day, hold to the end, no costs",
+      "parameters": {},
+      "totalReturn": 0.980847,
+      "annualisedReturn": 0.14724,
+      "annualisedVolatility": 0.171042,
+      "sharpeRatio": 0.888281,
+      "maxDrawdown": 0.244964,
+      "completedTrades": 0,
+      "openPositionAtEnd": true
+    },
+    {
+      "strategy": "Momentum",
+      "type": "momentum",
+      "rule": "20-day return above +2% buys, below -2% sells",
+      "parameters": {
+        "lookback": 20,
+        "threshold": 0.02
+      },
+      "totalReturn": 0.38062,
+      "annualisedReturn": 0.066962,
+      "annualisedVolatility": 0.10858,
+      "sharpeRatio": 0.651041,
+      "maxDrawdown": 0.226578,
+      "completedTrades": 15,
+      "openPositionAtEnd": true
+    },
+    {
+      "strategy": "Mean reversion",
+      "type": "mean_reversion",
+      "rule": "20-day z-score below -1 buys, above +1 sells",
+      "parameters": {
+        "lookback": 20,
+        "z_threshold": 1.0
+      },
+      "totalReturn": 0.183465,
+      "annualisedReturn": 0.03443,
+      "annualisedVolatility": 0.12782,
+      "sharpeRatio": 0.328425,
+      "maxDrawdown": 0.181155,
+      "completedTrades": 26,
+      "openPositionAtEnd": false
+    }
+  ],
+  "demoPortfolioAllocation": {
+    "Weight field stored in the seed": {
+      "AAPL": 0.28,
+      "MSFT": 0.27,
+      "GOOGL": 0.19,
+      "TSLA": 0.11,
+      "JPM": 0.15
+    },
+    "By seed prices": {
+      "AAPL": 0.12334,
+      "MSFT": 0.118772,
+      "GOOGL": 0.518308,
+      "TSLA": 0.15623,
+      "JPM": 0.083351
+    },
+    "By Yahoo close on 2025-12-31": {
+      "AAPL": 0.099268,
+      "MSFT": 0.087874,
+      "GOOGL": 0.571884,
+      "TSLA": 0.148306,
+      "JPM": 0.092668
+    }
+  },
+  "notMeasured": {
+    "rl_agent": "runs on real prices in the app, but training is random, so it is not in this reproducible table",
+    "ml_alpha": "runs on real prices in the app, but training is random, so it is not in this reproducible table"
+  }
+}

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { LogoMark, Wordmark } from "./Brand";
+import { DataSourceBadge } from "./DataSourceBadge";
 import { ThemeToggle } from "./ThemeToggle";
 
 interface NavItem {
@@ -215,10 +216,7 @@ export const AppLayout: React.FC = () => {
             </svg>
           </button>
 
-          <div className="hidden items-center gap-2 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs text-ink-muted lg:flex">
-            <span className="h-2 w-2 rounded-full bg-pos am-pulse" />
-            Live market data
-          </div>
+          <DataSourceBadge className="hidden lg:flex" />
 
           <div className="flex items-center gap-2">
             <ThemeToggle />

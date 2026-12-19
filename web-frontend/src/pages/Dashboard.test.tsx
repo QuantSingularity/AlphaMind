@@ -7,6 +7,7 @@ import { AuthProvider } from "../contexts/AuthContext";
 
 // ── Mock the API service so tests run without a live backend ─────────────
 vi.mock("../services/api", () => ({
+  SESSION_EXPIRED_EVENT: "am:session-expired",
   default: {
     getPortfolio: vi.fn().mockResolvedValue({
       id: "port-001",

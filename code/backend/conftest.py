@@ -26,6 +26,18 @@ _backend_root = str(Path(__file__).parent.resolve())
 if _backend_root not in sys.path:
     sys.path.insert(0, _backend_root)
 
+# Keep the test suite offline and deterministic: the market data service must
+# never call Yahoo Finance or Polygon from tests. Set before any app module is
+# imported, because the service singleton reads it on construction. Tests that
+# exercise the Yahoo code path replace the network call with a fake.
+import os as _os
+
+_os.environ["MARKET_DATA_SOURCE"] = "synthetic"
+_os.environ.pop("POLYGON_API_KEY", None)
+# No background order matcher in tests; they call match_all_pending directly.
+_os.environ["ORDER_MATCH_INTERVAL_SECONDS"] = "0"
+_os.environ["AUTO_BACKTEST_UNMEASURED"] = "0"
+
 # ---------------------------------------------------------------------------
 # Standard-library and third-party imports (db.session intentionally excluded
 # at module level - importing it creates the production engine immediately).
@@ -317,6 +329,46 @@ def _override_app_get_db() -> None:
     app.dependency_overrides[get_db] = _test_get_db
     yield
     app.dependency_overrides.pop(get_db, None)
+
+
+# ---------------------------------------------------------------------------
+# 5b. Signed-in test user. Data endpoints require a token (Task 3); most API
+#     tests are about the data, not auth, so they run as this user. Tests that
+#     check authentication itself use the ``real_auth`` fixture.
+# ---------------------------------------------------------------------------
+
+# The demo username, so API tests see the seeded demo portfolio (port-001).
+TEST_USER = {
+    "id": "test-user",
+    "username": "demo@alphamind.io",
+    "email": "demo@alphamind.io",
+    "name": "Test User",
+}
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _signed_in_test_user() -> None:
+    from app.api.dependencies import get_current_user
+    from app.main import app
+
+    async def _test_user() -> dict:
+        return dict(TEST_USER)
+
+    app.dependency_overrides[get_current_user] = _test_user
+    yield
+    app.dependency_overrides.pop(get_current_user, None)
+
+
+@pytest.fixture
+def real_auth():
+    """Turn the signed-in test user off for one test, so real token checks run."""
+    from app.api.dependencies import get_current_user
+    from app.main import app
+
+    override = app.dependency_overrides.pop(get_current_user, None)
+    yield
+    if override is not None:
+        app.dependency_overrides[get_current_user] = override
 
 
 # ---------------------------------------------------------------------------

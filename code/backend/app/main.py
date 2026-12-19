@@ -4,6 +4,8 @@ Main FastAPI application for AlphaMind backend.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -21,10 +23,13 @@ from app.api.v1.routers import (
     strategies,
     trading,
 )
+from app.services import auto_backtest
+from app.services.order_matcher import match_interval, run_matcher
 from db.session import AsyncSessionLocal, create_all_tables
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from app.api.dependencies import get_current_user
 from infrastructure.auth.authentication import router as auth_router
 
 logging.basicConfig(
@@ -39,6 +44,33 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
+async def _repair_demo_seed(session) -> None:
+    """Older databases seeded GOOGL and TSLA at pre-split prices and gave the
+    demo a starting capital unrelated to its cost. Bring those rows in line
+    with the current seed. Touches only the untouched seeded rows."""
+    from db.models.portfolio import Portfolio
+    from db.models.position import Position
+    from db.repositories.portfolio_repository import (
+        DEMO_INITIAL_CAPITAL,
+        DEMO_PORTFOLIO_ID,
+    )
+
+    fixes = {"pos-003": (2800.0, 500.0, 140.0), "pos-004": (700.0, 90.0, 233.0)}
+    changed = False
+    for pos_id, (old_entry, qty, entry) in fixes.items():
+        pos = await session.get(Position, pos_id)
+        if pos is not None and pos.entry_price == old_entry:
+            pos.quantity, pos.entry_price = qty, entry
+            changed = True
+    portfolio = await session.get(Portfolio, DEMO_PORTFOLIO_ID)
+    if portfolio is not None and portfolio.initial_capital == 100_000.0:
+        portfolio.initial_capital = DEMO_INITIAL_CAPITAL
+        changed = True
+    if changed:
+        await session.commit()
+        logger.info("Repaired the seeded demo portfolio (split-adjusted).")
+
+
 async def _seed_demo_data() -> None:
     """Populate the DB with demo positions and strategies on first run."""
     from db.models.position import Position
@@ -50,6 +82,7 @@ async def _seed_demo_data() -> None:
             await session.execute(select(func.count()).select_from(Position))
         ).scalar_one()
         if count > 0:
+            await _repair_demo_seed(session)
             logger.info("Database already seeded - skipping demo data.")
             return
 
@@ -98,9 +131,10 @@ async def _seed_demo_data() -> None:
                 portfolio_id="port-001",
                 ticker="GOOGL",
                 sector="Communication",
-                quantity=25.0,
-                entry_price=2800.0,
-                current_price=2950.0,
+                # Split-adjusted (GOOGL split 20:1 in 2022).
+                quantity=500.0,
+                entry_price=140.0,
+                current_price=147.5,
                 unrealized_pnl=3750.0,
                 realized_pnl=0.0,
                 weight=0.19,
@@ -116,9 +150,10 @@ async def _seed_demo_data() -> None:
                 portfolio_id="port-001",
                 ticker="TSLA",
                 sector="Consumer Disc.",
-                quantity=30.0,
-                entry_price=700.0,
-                current_price=742.0,
+                # Split-adjusted (TSLA split 3:1 in 2022).
+                quantity=90.0,
+                entry_price=233.0,
+                current_price=247.0,
                 unrealized_pnl=1260.0,
                 realized_pnl=0.0,
                 weight=0.11,
@@ -157,14 +192,7 @@ async def _seed_demo_data() -> None:
                 strategy_type="momentum",
                 status="active",
                 parameters_json='{"lookback": 12, "rebalance": "monthly", "top_decile": 0.1}',
-                sharpe_ratio=2.31,
-                max_drawdown=-0.089,
-                profit_factor=1.84,
-                win_rate=0.64,
-                total_return=0.384,
-                volatility=0.142,
-                alpha=0.094,
-                beta=0.88,
+                # No performance figures: measured only by running a backtest.
                 created_at=now,
                 updated_at=now,
             ),
@@ -175,14 +203,7 @@ async def _seed_demo_data() -> None:
                 strategy_type="mean_reversion",
                 status="paused",
                 parameters_json='{"z_entry": 2.0, "z_exit": 0.5, "half_life": 10}',
-                sharpe_ratio=1.87,
-                max_drawdown=-0.054,
-                profit_factor=2.12,
-                win_rate=0.71,
-                total_return=0.221,
-                volatility=0.098,
-                alpha=0.067,
-                beta=0.34,
+                # No performance figures: measured only by running a backtest.
                 created_at=now,
                 updated_at=now,
             ),
@@ -193,14 +214,7 @@ async def _seed_demo_data() -> None:
                 strategy_type="rl_agent",
                 status="paused",
                 parameters_json='{"actor_lr": 0.0001, "critic_lr": 0.001, "gamma": 0.99}',
-                sharpe_ratio=1.54,
-                max_drawdown=-0.127,
-                profit_factor=1.61,
-                win_rate=0.58,
-                total_return=0.298,
-                volatility=0.189,
-                alpha=0.052,
-                beta=1.12,
+                # No performance figures: measured only by running a backtest.
                 created_at=now,
                 updated_at=now,
             ),
@@ -222,8 +236,36 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("Starting AlphaMind API …")
     await create_all_tables()
     await _seed_demo_data()
+    matcher = None
+    interval = match_interval()
+    if interval > 0:
+        from app.services import get_market_data_service
+
+        matcher = asyncio.create_task(
+            run_matcher(AsyncSessionLocal, await get_market_data_service(), interval)
+        )
+        logger.info("Paper order matcher running every %gs", interval)
+    # Strategies never backtested get one run in the background, so their
+    # cards show measured figures instead of N/A.
+    backfill = None
+    if auto_backtest.enabled():
+        from app.services import get_market_data_service
+
+        backfill = asyncio.create_task(
+            auto_backtest.backtest_unmeasured(
+                AsyncSessionLocal, await get_market_data_service()
+            )
+        )
     logger.info("API docs available at /docs")
     yield
+    if backfill is not None and not backfill.done():
+        backfill.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await backfill
+    if matcher is not None:
+        matcher.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await matcher
     logger.info("Shutting down AlphaMind API …")
 
 
@@ -234,11 +276,31 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(
     lifespan=lifespan,
     title="AlphaMind API",
-    description="Institutional-Grade Quantitative AI Trading System",
+    description="Quantitative research and paper-trading API (simulation only, no broker)",
     version="1.0.0",
     docs_url="/docs",
     redoc_url="/redoc",
 )
+
+# Security headers on every API response. The API returns JSON only, so it
+# may load nothing and never be framed. /docs and /redoc load Swagger and
+# ReDoc from a CDN, so they get the frame and sniffing rules but no CSP.
+_DOC_PATHS = ("/docs", "/redoc", "/openapi.json")
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    h = response.headers
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("X-Frame-Options", "DENY")
+    h.setdefault("Referrer-Policy", "no-referrer")
+    if not request.url.path.startswith(_DOC_PATHS):
+        h.setdefault(
+            "Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"
+        )
+    return response
+
 
 # CORS
 _cors_origins = [
@@ -268,38 +330,50 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # Let browser clients read which provider served market data history.
+    expose_headers=["X-Data-Source", "X-Data-Type"],
 )
 
 # ---------------------------------------------------------------------------
 # Routers - versioned (canonical)
 # ---------------------------------------------------------------------------
+# Every data router requires a signed-in user; only /health and /api/auth are
+# open. See app/api/dependencies/get_current_user.
+_REQUIRE_USER = [Depends(get_current_user)]
+
+
+def include_protected(router, **kwargs) -> None:
+    app.include_router(router, dependencies=_REQUIRE_USER, **kwargs)
+
+
 app.include_router(health.router, tags=["health"])
 app.include_router(auth_router)
-app.include_router(trading.router, prefix="/api/v1/trading", tags=["trading"])
-app.include_router(portfolio.router, prefix="/api/v1/portfolio", tags=["portfolio"])
-app.include_router(
+include_protected(trading.router, prefix="/api/v1/trading", tags=["trading"])
+include_protected(portfolio.router, prefix="/api/v1/portfolio", tags=["portfolio"])
+include_protected(
     market_data.router, prefix="/api/v1/market-data", tags=["market-data"]
 )
-app.include_router(strategies.router, prefix="/api/v1/strategies", tags=["strategies"])
-app.include_router(risk.router, prefix="/api/v1/risk", tags=["risk"])
-app.include_router(backtest.router, prefix="/api/v1/backtest", tags=["backtest"])
-app.include_router(
+include_protected(strategies.router, prefix="/api/v1/strategies", tags=["strategies"])
+include_protected(risk.router, prefix="/api/v1/risk", tags=["risk"])
+include_protected(backtest.router, prefix="/api/v1/backtest", tags=["backtest"])
+include_protected(
     alternative_data.router,
     prefix="/api/v1/alternative-data",
     tags=["alternative-data"],
 )
+# Public: the research library is published references, not user data.
 app.include_router(research.router, prefix="/api/v1/research", tags=["research"])
 app.include_router(research.router, prefix="/api/research", include_in_schema=False)
 
 # Legacy unversioned aliases (hidden from OpenAPI docs)
-app.include_router(portfolio.router, prefix="/api/portfolio", include_in_schema=False)
-app.include_router(strategies.router, prefix="/api/strategies", include_in_schema=False)
-app.include_router(
+include_protected(portfolio.router, prefix="/api/portfolio", include_in_schema=False)
+include_protected(strategies.router, prefix="/api/strategies", include_in_schema=False)
+include_protected(
     market_data.router, prefix="/api/market-data", include_in_schema=False
 )
-app.include_router(risk.router, prefix="/api/risk", include_in_schema=False)
-app.include_router(backtest.router, prefix="/api/backtest", include_in_schema=False)
-app.include_router(
+include_protected(risk.router, prefix="/api/risk", include_in_schema=False)
+include_protected(backtest.router, prefix="/api/backtest", include_in_schema=False)
+include_protected(
     alternative_data.router, prefix="/api/alternative-data", include_in_schema=False
 )
 
@@ -314,6 +388,8 @@ async def http_exception_handler(request: Request, exc: HTTPException) -> JSONRe
     return JSONResponse(
         status_code=exc.status_code,
         content={"detail": exc.detail, "status_code": exc.status_code},
+        # Keep headers such as Retry-After (429) and WWW-Authenticate (401).
+        headers=getattr(exc, "headers", None),
     )
 
 

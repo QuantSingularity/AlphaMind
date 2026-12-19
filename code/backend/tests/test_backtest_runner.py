@@ -99,7 +99,9 @@ class TestRLAgentBacktest:
         assert _RESULT_KEYS.issubset(result.keys())
         assert result["algorithm"] == "ddpg"
         assert result["final_capital"] > 0
-        assert result["total_trades"] >= 0
+        # Continuous rebalancing has no round trips to count (Task 7).
+        assert result["total_trades"] is None
+        assert result["win_rate"] is None
 
     def test_unknown_algorithm_falls_back_to_ddpg(self, monkeypatch) -> None:
         import builtins
@@ -151,6 +153,31 @@ class TestMLAlphaBacktest:
         )
         assert _RESULT_KEYS.issubset(result.keys())
         assert result["final_capital"] > 0
+
+    def test_ml_alpha_one_prediction_per_test_day(self, monkeypatch) -> None:
+        """Regression (Task 6): predict returned the whole output sequence,
+        so ml_alpha paired input_seq_length times too many predictions with
+        its trading dates. Each out-of-sample window must give one signal."""
+        from ai_models.forecasting import AdvancedTimeSeriesForecaster
+
+        calls = []
+        original = AdvancedTimeSeriesForecaster.predict
+
+        def recording_predict(self, x):
+            out = original(self, x)
+            calls.append((x.shape, out.shape))
+            return out
+
+        monkeypatch.setattr(AdvancedTimeSeriesForecaster, "predict", recording_predict)
+        run_backtest(
+            strategy_type="ml_alpha",
+            parameters={"epochs": 1, "input_seq_length": 10, "seed": 3},
+            start_date="2023-01-01",
+            end_date="2023-06-30",
+            initial_capital=100_000,
+        )
+        (x_shape, out_shape) = calls[-1]
+        assert out_shape == (x_shape[0], 1)
 
     def test_ml_alpha_too_short_range_raises(self) -> None:
         with pytest.raises(ValueError):
@@ -249,3 +276,98 @@ class TestRunBacktestDetailed:
             initial_capital=100_000.0,
         )
         assert time.time() - t0 < 15.0
+
+
+class TestRuleBasedOnSuppliedPrices:
+    """run_rule_based_on_prices - the path the README charts use with real
+    Yahoo Finance history (scripts/generate_readme_charts.py)."""
+
+    @staticmethod
+    def _rise_then_fall():
+        import numpy as np
+        import pandas as pd
+
+        dates = pd.bdate_range("2024-01-01", periods=80)
+        close = np.concatenate([np.linspace(100, 150, 40), np.linspace(150, 90, 40)])
+        return pd.DataFrame({"close": close}, index=dates)
+
+    def test_momentum_completes_one_round_trip(self) -> None:
+        from app.services.backtest_runner import run_rule_based_on_prices
+
+        prices = self._rise_then_fall()
+        result = run_rule_based_on_prices(
+            "momentum", {"lookback": 5, "threshold": 0.02}, prices, 100_000.0
+        )
+        # Buys on the way up, sells once the 5-day return turns negative.
+        assert result["completedTrades"] == 1
+        assert result["openPositionAtEnd"] is False
+        sides = [t["side"] for t in result["trades"]]
+        assert sides == ["buy", "sell"]
+        assert result["trades"][0]["date"] < result["trades"][1]["date"]
+        assert len(result["trajectory"]["dates"]) == len(prices)
+
+    def test_benchmark_is_buy_and_hold_of_the_series(self) -> None:
+        from app.services.backtest_runner import run_rule_based_on_prices
+
+        prices = self._rise_then_fall()
+        result = run_rule_based_on_prices(
+            "mean_reversion", {"lookback": 10, "z_threshold": 1.0}, prices, 1_000.0
+        )
+        expected = prices["close"].iloc[-1] / prices["close"].iloc[0] - 1
+        assert result["benchmarkStats"]["totalReturn"] == pytest.approx(expected)
+        assert result["benchmarkStats"]["maxDrawdown"] == pytest.approx(0.4)
+
+    def test_rejects_unsupported_input(self) -> None:
+        import pandas as pd
+        from app.services.backtest_runner import run_rule_based_on_prices
+
+        prices = self._rise_then_fall()
+        with pytest.raises(ValueError):
+            run_rule_based_on_prices("rl_agent", {}, prices, 1_000.0)
+        with pytest.raises(ValueError):
+            run_rule_based_on_prices(
+                "momentum", {}, prices.reset_index(drop=True), 1_000.0
+            )
+        with pytest.raises(ValueError):
+            run_rule_based_on_prices(
+                "momentum", {}, pd.DataFrame({"open": [1.0, 2.0]}), 1_000.0
+            )
+
+
+class TestTask7Consistency:
+    """Trade counts are round trips; the engine honours both date bounds."""
+
+    def test_total_trades_counts_round_trips_not_days(self) -> None:
+        import numpy as np
+        import pandas as pd
+        from app.services.backtest_runner import run_rule_based_on_prices
+
+        idx = pd.bdate_range("2023-01-02", periods=120)
+        close = 100 + 10 * np.sin(np.arange(120) / 6)
+        prices = pd.DataFrame(
+            {"open": close, "high": close, "low": close, "close": close, "volume": 1e6},
+            index=idx,
+        )
+        out = run_rule_based_on_prices(
+            "mean_reversion", {"lookback": 10, "z_threshold": 1.0}, prices, 10_000.0
+        )
+        stats = out["stats"]
+        assert stats["totalTrades"] == out["completedTrades"]
+        assert stats["totalTrades"] < len(idx) / 2
+        sells = [t for t in out["trades"] if t["side"] == "sell"]
+        assert len(sells) == out["completedTrades"]
+        if stats["totalTrades"]:
+            assert 0 <= stats["winRate"] <= 1
+
+    def test_engine_keeps_start_date_when_end_date_given(self) -> None:
+        import pandas as pd
+        from backend.market_data.backtesting import BacktestEngine
+
+        idx = pd.bdate_range("2023-01-02", periods=60)
+        df = pd.DataFrame({"close": range(60)}, index=idx)
+        engine = BacktestEngine(
+            {"X": df}, initial_cash=1000, start_date="2023-02-01", end_date="2023-02-28"
+        )
+        engine._prepare_data("2023-02-01", "2023-02-28")
+        assert engine.dates[0] >= pd.Timestamp("2023-02-01")
+        assert engine.dates[-1] <= pd.Timestamp("2023-02-28")

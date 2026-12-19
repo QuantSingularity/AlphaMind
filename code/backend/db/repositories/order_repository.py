@@ -14,6 +14,11 @@ class OrderRepository(BaseRepository[Order]):
     def __init__(self, session: AsyncSession) -> None:
         super().__init__(Order, session)
 
+    async def portfolios_with_pending(self) -> Sequence[str]:
+        """Portfolio ids that have at least one pending order."""
+        stmt = select(Order.portfolio_id).where(Order.status == "pending").distinct()
+        return (await self.session.execute(stmt)).scalars().all()
+
     async def get_pending(self, portfolio_id: str) -> Sequence[Order]:
         """Return all pending orders for a portfolio."""
         stmt = (

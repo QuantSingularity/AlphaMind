@@ -2,7 +2,10 @@
 
 from typing import Any, Dict, List, Optional
 
+from app.api.dependencies import current_portfolio
 from app.services import TradingService, get_trading_service
+from app.services.trading_service import OrderRejected
+from db.models.portfolio import Portfolio as PortfolioAccount
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, field_validator
 
@@ -53,6 +56,7 @@ class Order(BaseModel):
     orderType: str
     price: Optional[float] = None
     filledPrice: Optional[float] = None
+    fee: Optional[float] = None
     status: str
     timestamp: Optional[str] = None
     filledAt: Optional[str] = None
@@ -67,18 +71,21 @@ class Order(BaseModel):
 async def get_orders(
     status: Optional[str] = Query(None, description="Filter by status"),
     svc: TradingService = Depends(get_trading_service),
+    account: PortfolioAccount = Depends(current_portfolio),
 ) -> List[Dict[str, Any]]:
     """Return all orders, optionally filtered by status."""
-    return await svc.get_orders(status=status)
+    await svc.process_pending(account.id)
+    return await svc.get_orders(portfolio_id=account.id, status=status)
 
 
 @router.get("/orders/{order_id}", response_model=Order)
 async def get_order(
     order_id: str,
     svc: TradingService = Depends(get_trading_service),
+    account: PortfolioAccount = Depends(current_portfolio),
 ) -> Dict[str, Any]:
     """Return a single order by ID."""
-    order = await svc.get_order(order_id)
+    order = await svc.get_order(order_id, account.id)
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
     return order
@@ -88,24 +95,32 @@ async def get_order(
 async def create_order(
     payload: OrderCreate,
     svc: TradingService = Depends(get_trading_service),
+    account: PortfolioAccount = Depends(current_portfolio),
 ) -> Dict[str, Any]:
-    """Submit a new trading order."""
-    return await svc.create_order(
-        ticker=payload.ticker,
-        side=payload.side,
-        quantity=payload.quantity,
-        order_type=payload.orderType,
-        price=payload.price,
-    )
+    """Place a paper-trading order (simulation only, no broker). 400 when it
+    has no price or cannot be paid for."""
+    await svc.process_pending(account.id)
+    try:
+        return await svc.create_order(
+            ticker=payload.ticker,
+            side=payload.side,
+            quantity=payload.quantity,
+            order_type=payload.orderType,
+            price=payload.price,
+            portfolio_id=account.id,
+        )
+    except OrderRejected as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.delete("/orders/{order_id}", status_code=204)
 async def cancel_order(
     order_id: str,
     svc: TradingService = Depends(get_trading_service),
+    account: PortfolioAccount = Depends(current_portfolio),
 ) -> None:
     """Cancel a pending order."""
-    result = await svc.cancel_order(order_id)
+    result = await svc.cancel_order(order_id, account.id)
     if result is None:
         raise HTTPException(
             status_code=404,

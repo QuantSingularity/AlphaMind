@@ -133,8 +133,8 @@ export const PublicLayout: React.FC = () => {
             <div>
               <BrandLockup size={26} />
               <p className="mt-3 max-w-sm text-sm text-ink-muted">
-                Institutional-grade quantitative trading powered by alternative
-                data, machine learning, and high-frequency execution.
+                Open-source quant research and paper trading: real-price
+                backtests, ML research modules, simulated orders. No real money.
               </p>
             </div>
             <div className="flex items-center gap-6">

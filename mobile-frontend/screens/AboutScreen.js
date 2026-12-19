@@ -1,32 +1,27 @@
 import { Linking, ScrollView, StyleSheet, View } from "react-native";
 import { Button, Icon, Text, useTheme } from "react-native-paper";
 
+// The parts of the project (there is no staffed team behind it).
 const TEAM = [
-  {
-    role: "Quantitative Research Lead",
-    focus: "ML architecture and alpha generation",
-  },
-  {
-    role: "Execution Engineer",
-    focus: "Low-latency systems and order routing",
-  },
-  { role: "Risk Analyst", focus: "Portfolio risk, stress testing, VaR" },
-  { role: "Data Engineer", focus: "Alternative data pipelines and feeds" },
+  { role: "Research library", focus: "ML, RL and quant research modules" },
+  { role: "Backend API", focus: "Accounts, paper portfolios, backtests, risk" },
+  { role: "Web and mobile apps", focus: "React and React Native on one API" },
+  { role: "Market data", focus: "Delayed Yahoo Finance prices, labelled" },
 ];
 
 const STACK = [
   {
     group: "AI / ML",
-    items: ["PyTorch", "TensorFlow", "Scikit-learn", "Hugging Face"],
+    items: ["PyTorch", "TensorFlow / Keras", "Stable-Baselines3", "PyMC"],
   },
-  { group: "Backend", items: ["Python 3.10+", "Flask", "Celery", "Redis"] },
+  { group: "Backend", items: ["Python", "FastAPI", "SQLAlchemy", "Alembic"] },
   {
     group: "Frontend",
     items: ["React 19", "React Native", "TypeScript", "Recharts"],
   },
   {
     group: "Infrastructure",
-    items: ["Docker", "PostgreSQL", "Kafka", "Prometheus"],
+    items: ["Docker", "SQLite / PostgreSQL", "yfinance", "GitHub Actions"],
   },
 ];
 
@@ -40,7 +35,7 @@ export default function AboutScreen() {
         <Text style={styles.eyebrow}>About</Text>
         <Text style={styles.title}>AlphaMind</Text>
         <Text style={styles.subtitle}>
-          Institutional-grade quantitative trading powered by AI
+          Open-source quant research and paper trading
         </Text>
       </View>
 
@@ -48,17 +43,17 @@ export default function AboutScreen() {
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Our mission</Text>
           <Text style={styles.body}>
-            AlphaMind combines alternative data, advanced machine learning, and
-            high-frequency execution to pursue superior risk-adjusted returns.
-            By leveraging Temporal Fusion Transformers, reinforcement learning,
-            and real-time data processing, it adapts to market regimes and
-            discovers alpha where traditional methods fall short.
+            AlphaMind lets you backtest strategies on real daily prices, study
+            machine-learning and reinforcement-learning models, and trade a
+            simulated portfolio at delayed market prices. It does not connect to
+            a broker or trade real money. Figures it cannot measure are shown as
+            N/A.
           </Text>
         </View>
       </View>
 
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Core team</Text>
+        <Text style={styles.sectionTitle}>What is in the project</Text>
         <View style={styles.list}>
           {TEAM.map((m) => (
             <View key={m.role} style={styles.card}>

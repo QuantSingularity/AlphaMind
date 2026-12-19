@@ -6,6 +6,7 @@ import type {
   BacktestResult,
   LoginCredentials,
   MarketData,
+  MarketDataStatus,
   OHLCV,
   Order,
   Portfolio,
@@ -23,6 +24,9 @@ import type {
 // string so requests are issued relative to the app origin and flow through
 // the proxy (set VITE_API_BASE_URL to an absolute URL only to bypass it).
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "";
+
+/** Fired on window when the API rejects the stored token. */
+export const SESSION_EXPIRED_EVENT = "am:session-expired";
 
 class ApiService {
   private api: AxiosInstance;
@@ -52,9 +56,21 @@ class ApiService {
     this.api.interceptors.response.use(
       (response) => response,
       (error: AxiosError<ApiError>) => {
+        // A stored token the server no longer accepts (expired, or its user
+        // is gone): end the session so the app returns to sign in.
+        const url = error.config?.url ?? "";
+        if (error.response?.status === 401 && !url.includes("/api/auth/")) {
+          localStorage.removeItem("authToken");
+          localStorage.removeItem("am-user");
+          window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+        }
         const apiError: ApiError = {
           message:
             error.response?.data?.message ||
+            // FastAPI puts the reason in `detail` (a string for 400/404).
+            (typeof error.response?.data?.detail === "string"
+              ? error.response.data.detail
+              : undefined) ||
             error.message ||
             "An error occurred",
           code: error.response?.data?.code || error.code || "UNKNOWN_ERROR",
@@ -85,6 +101,12 @@ class ApiService {
       "/api/auth/register",
       payload,
     );
+    return response.data;
+  }
+
+  /** Development only: a real session for the shared demo user. */
+  async demoLogin(): Promise<AuthResponse> {
+    const response = await this.api.post<AuthResponse>("/api/auth/demo");
     return response.data;
   }
 
@@ -158,6 +180,13 @@ class ApiService {
   async getMarketData(): Promise<MarketData[]> {
     const response = await this.api.get<MarketData[]>(
       "/api/v1/market-data/quotes",
+    );
+    return response.data;
+  }
+
+  async getMarketDataStatus(): Promise<MarketDataStatus> {
+    const response = await this.api.get<MarketDataStatus>(
+      "/api/v1/market-data/status",
     );
     return response.data;
   }

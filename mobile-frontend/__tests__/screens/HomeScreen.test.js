@@ -143,12 +143,12 @@ describe("HomeScreen", () => {
   it("shows subtitle text", () => {
     renderWithProviders(createMockStore());
     expect(
-      screen.getByText("Real-time quantitative trading overview"),
+      screen.getByText("Paper portfolio at delayed market prices"),
     ).toBeTruthy();
   });
 
   it("shows performance section label", () => {
     renderWithProviders(createMockStore());
-    expect(screen.getByText("Performance")).toBeTruthy();
+    expect(screen.getByText("Backtests on real prices")).toBeTruthy();
   });
 });

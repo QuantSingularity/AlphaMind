@@ -17,7 +17,7 @@ describe("FeaturesScreen", () => {
     expect(screen.getByText("Quantitative Research")).toBeTruthy();
     expect(screen.getByText("Alternative Data Integration")).toBeTruthy();
     expect(screen.getByText("Risk Management")).toBeTruthy();
-    expect(screen.getByText("Execution Infrastructure")).toBeTruthy();
+    expect(screen.getByText("Paper Trading")).toBeTruthy();
     expect(screen.getByText("Portfolio Construction")).toBeTruthy();
   });
 
@@ -30,6 +30,6 @@ describe("FeaturesScreen", () => {
 
   it("renders feature descriptions", () => {
     renderWithPaper(<FeaturesScreen />);
-    expect(screen.getByText(/advanced machine learning models/i)).toBeTruthy();
+    expect(screen.getByText(/backtests on real daily prices/i)).toBeTruthy();
   });
 });

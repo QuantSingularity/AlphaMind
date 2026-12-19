@@ -1,13 +1,14 @@
 # Backtests
 
-This document explains how backtests work in AlphaMind and how to read the output. It deliberately does not publish a performance track record, because the default data is synthetic (seeded and reproducible, not fetched from a real market-data provider); any numbers you see are illustrative of the mechanics, not evidence of real-world returns.
+This document explains how backtests work in AlphaMind and how to read the output. Backtests run on the market data feed's daily closes: delayed Yahoo Finance prices, or labelled synthetic data when the feed is unavailable (always in tests). The measured, reproducible results on stored real prices are in the README's strategy table; a single backtest window is not evidence of future returns.
 
 ## Running a backtest
 
-Via the API:
+Via the API (with a token from `/api/auth/login`, or `/api/auth/demo` in development):
 
 ```bash
 curl -s -X POST http://localhost:8000/api/v1/backtest/ \
+  -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{
     "strategyId": "<id from /api/v1/strategies/>",
@@ -25,14 +26,18 @@ This runs synchronously: for `momentum`/`mean_reversion` strategies it typically
 
 A strategy's `type` (`momentum` | `mean_reversion` | `ml_alpha` | `rl_agent`) decides what `app/services/backtest_runner.py` does:
 
-| Type             | What runs                                                                                                                                                                                                     |
-| :--------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `rl_agent`       | Trains an `ai_models.agents` RL agent (DDPG by default, PPO if requested and `stable-baselines3` is installed) against `ai_models.environments.TradingEnvironment`, then evaluates it over one clean episode. |
-| `ml_alpha`       | Trains `ai_models.forecasting.AdvancedTimeSeriesForecaster` on 80% of the window and trades its predicted-return signal over the held-out 20%, via `backend/market_data/backtesting.py`'s `BacktestEngine`.   |
-| `momentum`       | An N-day momentum rule (buy/sell when the trailing return crosses a threshold), via the same `BacktestEngine`.                                                                                                |
-| `mean_reversion` | A rolling z-score rule (buy/sell when price deviates from its rolling mean), via the same `BacktestEngine`.                                                                                                   |
+| Type             | What runs                                                                                                                                                                                                                                                                                                            |
+| :--------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rl_agent`       | Trains a DDPG agent on random windows of the first 80% of real daily closes of the strategy's `tickers` (default the first `n_assets` of AAPL, MSFT, GOOGL, AMZN, NVDA, META, JPM, V) and evaluates it once, without exploration noise, on the last 20%. No macro inputs (zeros); PPO is not offered on real prices. |
+| `ml_alpha`       | Trains `ai_models.forecasting.AdvancedTimeSeriesForecaster` on 80% of the strategy `symbol`'s real daily returns and trades its predicted-return signal over the held-out 20%, via `backend/market_data/backtesting.py`'s `BacktestEngine`.                                                                          |
+| `momentum`       | An N-day momentum rule (buy/sell when the trailing return crosses a threshold), via the same `BacktestEngine`.                                                                                                                                                                                                       |
+| `mean_reversion` | A rolling z-score rule (buy/sell when price deviates from its rolling mean), via the same `BacktestEngine`.                                                                                                                                                                                                          |
 
-All four run against a synthetic, seeded GBM price series (`app/services/synthetic_market_data.py`) rather than a real market-data connector, so a backtest is fully reproducible given the same strategy parameters and date range - none of the connectors in `backend/market_data/connectors/` work without real API credentials, and this codebase has no other built-in historical data source.
+All four run on the market data feed through `app/services/backtest_prices.py`, shared by `POST /api/v1/backtest/` and `POST /api/v1/strategies/backtest`. Responses name the `symbol` (or tickers) and the `priceSource`. A date range needs at least 30 trading days (more for `rl_agent`, which needs room for its 80/20 split).
+
+## Backtests on real prices
+
+`run_rule_based_on_prices()` in `app/services/backtest_runner.py` runs the `momentum` and `mean_reversion` rules on a price series you supply, with the same engine, costs and metrics as the API. `scripts/generate_readme_charts.py` uses it on real SPY history from Yahoo Finance (2021-01-04 to 2025-12-31); the results are in the README's [Strategy Comparison](../README.md#strategy-comparison), with the data and provenance in [assets/charts/data/](assets/charts/data/). Those are historical simulations with untuned default parameters, not a trading record. Unlike the API's `totalTrades`, that table counts completed round-trip trades.
 
 ## Reading the result
 
@@ -62,15 +67,15 @@ The response is a flat object:
 ## Interpreting metrics responsibly
 
 - A backtest is a hypothesis about the past, not a promise about the future.
-- The default series are synthetic and deterministic, so results are reproducible but not market-realistic.
+- Prices are delayed daily closes, adjusted for splits and dividends; there is no intraday simulation.
 - `rl_agent`/`ml_alpha` backtests train a genuinely new model on every run (unless you fix the `seed` parameter), so results will vary run to run - the point is to exercise the real training/evaluation pipeline, not to produce a tuned, production-grade model in a few seconds.
-- To run against real history, wire up one of the connectors in `backend/market_data/connectors/` with real API credentials and swap `synthetic_market_data.generate_ohlcv` for it in `backtest_runner.py`.
+- With `MARKET_DATA_SOURCE=synthetic` (as in tests) the same code runs on seeded synthetic prices, labelled as such.
 
 ## Where the logic lives
 
 - `app/api/v1/routers/backtest.py` - the live `POST /api/v1/backtest/` endpoint the web/mobile frontends call.
 - `app/api/v1/routers/strategies.py` + `app/services/strategy_service.py` - the async "submit and poll" alternative.
 - `app/services/backtest_runner.py` - dispatches by strategy type and computes every metric above from a shared equity-curve trajectory.
-- `app/services/synthetic_market_data.py` - the synthetic price generator used by `momentum`/`mean_reversion`/`ml_alpha`.
+- `app/services/backtest_prices.py` - fetches the feed's daily closes and runs each strategy type on them; `app/services/synthetic_market_data.py` is the labelled fallback generator.
 - `backend/market_data/backtesting.py` - the underlying order/portfolio simulator (`BacktestEngine`) that `momentum`/`mean_reversion`/`ml_alpha` strategies run through.
 - `code/ai_models/agents`, `code/ai_models/environments`, `code/ai_models/forecasting` - the actual model code `rl_agent`/`ml_alpha` strategies train and evaluate.

@@ -42,7 +42,7 @@ class TestStrategyService:
         assert s["status"] == "paused"
         assert s["parameters"]["gamma"] == 0.99
 
-    async def test_create_strategy_default_performance_zeros(self, db_session):
+    async def test_new_strategy_has_no_performance_figures(self, db_session):
         svc = StrategyService(db_session)
         s = await svc.create_strategy(
             name="New Strategy",
@@ -50,9 +50,20 @@ class TestStrategyService:
             strategy_type="momentum",
         )
         perf = s["performance"]
-        assert perf["sharpeRatio"] == 0.0
-        assert perf["winRate"] == 0.0
-        assert perf["beta"] == 1.0
+        # Not measured yet: empty, not 0 (Task 8).
+        assert set(perf.values()) == {None}
+
+    async def test_completed_backtest_fills_strategy_figures(self, db_session):
+        svc = StrategyService(db_session)
+        s = await svc.create_strategy(
+            name="Measured", description="", strategy_type="momentum"
+        )
+        bt = await svc.create_backtest(s["id"], "2023-01-01", "2023-06-01", 10_000.0)
+        await svc.complete_backtest(bt["id"], 11_000.0, 0.1, 0.8, 0.05, 4, 0.5)
+        perf = (await svc.get_strategy(s["id"]))["performance"]
+        assert perf["sharpeRatio"] == 0.8 and perf["totalReturn"] == 0.1
+        assert perf["winRate"] == 0.5 and perf["maxDrawdown"] == 0.05
+        assert perf["profitFactor"] is None and perf["beta"] is None
 
     async def test_activate_strategy(self, db_session):
         await seed_strategies(db_session)

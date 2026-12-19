@@ -7,6 +7,7 @@ import {
   useTheme,
 } from "react-native-paper";
 import { marketService } from "../services/marketService";
+import { dayChangePercent, describeSource } from "../services/marketSource";
 
 const formatCurrency = (n) =>
   `$${Number(n ?? 0).toLocaleString("en-US", {
@@ -62,7 +63,7 @@ export default function MarketDataScreen() {
       <View style={styles.hero}>
         <Text style={styles.title}>Market Data</Text>
         <Text style={styles.subtitle}>
-          Live quotes across the tracked universe
+          Delayed quotes across the tracked universe
         </Text>
       </View>
 
@@ -88,9 +89,13 @@ export default function MarketDataScreen() {
               <Text style={[styles.th, styles.cNum]}>Volume</Text>
             </View>
             {quotes.map((q, i) => {
-              const change = q.open ? ((q.last - q.open) / q.open) * 100 : 0;
+              const change = dayChangePercent(q);
               const changeColor =
-                change >= 0 ? theme.colors.success : theme.colors.error;
+                change == null
+                  ? theme.colors.onSurfaceVariant
+                  : change >= 0
+                    ? theme.colors.success
+                    : theme.colors.error;
               return (
                 <TouchableRipple
                   key={q.ticker ?? i}
@@ -112,8 +117,9 @@ export default function MarketDataScreen() {
                     <Text
                       style={[styles.td, styles.cNum, { color: changeColor }]}
                     >
-                      {change >= 0 ? "+" : ""}
-                      {change.toFixed(2)}%
+                      {change == null
+                        ? "—"
+                        : `${change >= 0 ? "+" : ""}${change.toFixed(2)}%`}
                     </Text>
                     <Text style={[styles.td, styles.cNum]}>
                       {formatNumber(q.volume)}
@@ -122,6 +128,10 @@ export default function MarketDataScreen() {
                 </TouchableRipple>
               );
             })}
+            <Text style={styles.sourceNote} testID="quotes-source">
+              Source: {describeSource(quotes[0]?.source, quotes[0]?.dataType)}
+              {quotes[0]?.asOf ? ` · as of ${quotes[0].asOf}` : ""}
+            </Text>
           </View>
         )}
       </View>
@@ -132,6 +142,12 @@ export default function MarketDataScreen() {
 const createStyles = (theme) =>
   StyleSheet.create({
     cNum: { flex: 1, textAlign: "right" },
+    sourceNote: {
+      color: theme.colors.onSurfaceVariant,
+      fontSize: 11,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+    },
     cTicker: { flex: 1.4 },
     card: {
       backgroundColor: theme.colors.surface,

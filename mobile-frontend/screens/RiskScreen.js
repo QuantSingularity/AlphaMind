@@ -3,30 +3,6 @@ import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { Icon, Text, useTheme } from "react-native-paper";
 import { researchService } from "../services/researchService";
 
-// Fallback scenarios used only when the backend is unreachable, so the screen
-// stays informative offline. Live data from /api/v1/risk/stress-scenarios
-// replaces these whenever it is available.
-const FALLBACK_SCENARIOS = [
-  {
-    name: "2008 Financial Crisis",
-    portfolioImpact: -33.9,
-    duration: "14 months",
-    recovery: "Slow",
-  },
-  {
-    name: "COVID-19 Crash",
-    portfolioImpact: -19.5,
-    duration: "2 months",
-    recovery: "Fast",
-  },
-  {
-    name: "Rate Shock",
-    portfolioImpact: -22.6,
-    duration: "3 months",
-    recovery: "Moderate",
-  },
-];
-
 const formatCurrency = (n) =>
   `$${Math.abs(Number(n ?? 0)).toLocaleString("en-US", {
     minimumFractionDigits: 0,
@@ -66,16 +42,17 @@ export default function RiskScreen() {
   }, [load]);
 
   // Backend RiskMetrics: var (percent of NAV), beta, volatility (fraction),
-  // maxDrawdown (fraction). Format each to its real unit.
+  // maxDrawdown (positive fraction). null means not measured: shown as N/A.
   const metricCards = [
     {
       label: "Value at Risk (95%)",
-      value: metrics?.var != null ? `${Number(metrics.var).toFixed(2)}%` : "-",
+      value:
+        metrics?.var != null ? `${Number(metrics.var).toFixed(2)}%` : "N/A",
       tone: "warning",
     },
     {
       label: "Portfolio Beta",
-      value: metrics?.beta != null ? Number(metrics.beta).toFixed(2) : "-",
+      value: metrics?.beta != null ? Number(metrics.beta).toFixed(2) : "N/A",
       tone: "neutral",
     },
     {
@@ -83,15 +60,15 @@ export default function RiskScreen() {
       value:
         metrics?.volatility != null
           ? `${(Number(metrics.volatility) * 100).toFixed(1)}%`
-          : "-",
+          : "N/A",
       tone: "neutral",
     },
     {
       label: "Max Drawdown",
       value:
         metrics?.maxDrawdown != null
-          ? `${(Number(metrics.maxDrawdown) * 100).toFixed(1)}%`
-          : "-",
+          ? `-${(Number(metrics.maxDrawdown) * 100).toFixed(1)}%`
+          : "N/A",
       tone: "negative",
     },
   ];
@@ -103,8 +80,8 @@ export default function RiskScreen() {
         ? theme.colors.warning
         : theme.colors.onSurface;
 
-  const shownScenarios =
-    scenarios.length > 0 ? scenarios : loaded ? FALLBACK_SCENARIOS : [];
+  // Only scenarios from the API are shown; nothing is invented offline.
+  const shownScenarios = scenarios;
 
   return (
     <ScrollView
@@ -142,15 +119,23 @@ export default function RiskScreen() {
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Stress scenarios</Text>
         <Text style={styles.sectionSubtitle}>
-          Estimated portfolio impact under historical and hypothetical shocks
+          Historical S&P 500 falls applied to your holdings, scaled by their
+          measured beta. Past events, not forecasts.
         </Text>
+        {loaded && shownScenarios.length === 0 && (
+          <Text style={styles.sectionSubtitle}>
+            Not available: the server could not be reached.
+          </Text>
+        )}
         <View style={styles.scenarioList}>
           {shownScenarios.map((s) => (
             <View key={s.name} style={styles.scenarioCard}>
               <View style={styles.scenarioTop}>
                 <Text style={styles.scenarioName}>{s.name}</Text>
                 <Text style={styles.scenarioImpact}>
-                  {Number(s.portfolioImpact ?? 0).toFixed(1)}%
+                  {s.portfolioImpact == null
+                    ? "N/A"
+                    : `${Number(s.portfolioImpact).toFixed(1)}%`}
                 </Text>
               </View>
               <View style={styles.scenarioMeta}>

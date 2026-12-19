@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useTheme } from "../contexts/ThemeContext";
@@ -20,14 +19,7 @@ export function Settings() {
   const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
 
-  const [displayName, setDisplayName] = useState(user?.name ?? "");
-  const [email] = useState(user?.email ?? "");
-  const [savedAt, setSavedAt] = useState<string | null>(null);
-
-  const [notifyFills, setNotifyFills] = useState(true);
-  const [notifyRisk, setNotifyRisk] = useState(true);
-  const [notifyDigest, setNotifyDigest] = useState(false);
-  const [compactNumbers, setCompactNumbers] = useState(false);
+  const email = user?.email ?? "";
 
   const initials = (user?.name ?? "Trader")
     .split(" ")
@@ -36,12 +28,6 @@ export function Settings() {
     .slice(0, 2)
     .join("")
     .toUpperCase();
-
-  const handleSaveProfile = () => {
-    setSavedAt(
-      new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-    );
-  };
 
   const handleLogout = () => {
     logout();
@@ -53,7 +39,7 @@ export function Settings() {
       <SectionHeading
         eyebrow="Workspace"
         title="Settings"
-        subtitle="Manage your profile, appearance, and notification preferences."
+        subtitle="Your account, appearance and session."
       />
 
       <section className="am-card p-6">
@@ -63,10 +49,9 @@ export function Settings() {
               Profile
             </h2>
             <p className="mt-1 text-sm text-ink-muted">
-              This information is shown across your AlphaMind workspace.
+              From your account. Editing the profile is not available yet.
             </p>
           </div>
-          {savedAt && <Badge tone="pos">Saved {savedAt}</Badge>}
         </div>
 
         <div className="mt-6 flex items-center gap-4">
@@ -77,45 +62,8 @@ export function Settings() {
             <p className="font-medium text-ink">
               {user?.name ?? "AlphaMind Trader"}
             </p>
-            <p className="text-sm text-ink-muted">
-              {email || "demo@alphamind.io"}
-            </p>
+            <p className="text-sm text-ink-muted">{email || "N/A"}</p>
           </div>
-        </div>
-
-        <div className="mt-6 grid gap-4 sm:grid-cols-2">
-          <label className="block">
-            <span className="mb-1.5 block text-sm font-medium text-ink-muted">
-              Display name
-            </span>
-            <input
-              className="am-input"
-              value={displayName}
-              onChange={(event) => setDisplayName(event.target.value)}
-              placeholder="Your name"
-            />
-          </label>
-          <label className="block">
-            <span className="mb-1.5 block text-sm font-medium text-ink-muted">
-              Email
-            </span>
-            <input
-              className="am-input"
-              value={email}
-              disabled
-              placeholder="you@example.com"
-            />
-          </label>
-        </div>
-
-        <div className="mt-6">
-          <button
-            type="button"
-            className="am-btn am-btn-primary"
-            onClick={handleSaveProfile}
-          >
-            Save changes
-          </button>
         </div>
       </section>
 
@@ -153,49 +101,16 @@ export function Settings() {
       </section>
 
       <section className="am-card p-6">
-        <h2 className="font-display text-lg font-semibold text-ink">
-          Notifications
-        </h2>
-        <p className="mt-1 text-sm text-ink-muted">
-          Control what AlphaMind alerts you about.
-        </p>
-
-        <div className="mt-5 divide-y divide-line">
-          <ToggleRow
-            label="Order fills"
-            hint="Notify when strategy orders execute"
-            checked={notifyFills}
-            onChange={setNotifyFills}
-          />
-          <ToggleRow
-            label="Risk thresholds"
-            hint="Alert when exposure or drawdown limits are breached"
-            checked={notifyRisk}
-            onChange={setNotifyRisk}
-          />
-          <ToggleRow
-            label="Daily digest"
-            hint="A morning summary of performance and signals"
-            checked={notifyDigest}
-            onChange={setNotifyDigest}
-          />
+        <div className="flex items-start justify-between gap-4">
+          <h2 className="font-display text-lg font-semibold text-ink">
+            Notifications
+          </h2>
+          <Badge tone="neutral">Not available yet</Badge>
         </div>
-      </section>
-
-      <section className="am-card p-6">
-        <h2 className="font-display text-lg font-semibold text-ink">Display</h2>
         <p className="mt-1 text-sm text-ink-muted">
-          Fine-tune how figures are presented.
+          AlphaMind does not send email or push notifications. Paper order fills
+          show on the Trading page and risk figures on the Risk page.
         </p>
-
-        <div className="mt-5 divide-y divide-line">
-          <ToggleRow
-            label="Compact numbers"
-            hint="Abbreviate large values (1.2M instead of 1,200,000)"
-            checked={compactNumbers}
-            onChange={setCompactNumbers}
-          />
-        </div>
       </section>
 
       <section className="am-card border-neg/40 p-6">
@@ -213,43 +128,6 @@ export function Settings() {
           </button>
         </div>
       </section>
-    </div>
-  );
-}
-
-function ToggleRow({
-  label,
-  hint,
-  checked,
-  onChange,
-}: {
-  label: string;
-  hint: string;
-  checked: boolean;
-  onChange: (value: boolean) => void;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-4 py-4">
-      <div>
-        <p className="font-medium text-ink">{label}</p>
-        <p className="text-sm text-ink-muted">{hint}</p>
-      </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-label={label}
-        onClick={() => onChange(!checked)}
-        className={`relative h-6 w-11 shrink-0 rounded-full transition ${
-          checked ? "bg-brand" : "bg-surface-3"
-        }`}
-      >
-        <span
-          className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${
-            checked ? "left-[22px]" : "left-0.5"
-          }`}
-        />
-      </button>
     </div>
   );
 }

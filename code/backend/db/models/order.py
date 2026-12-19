@@ -25,6 +25,8 @@ class Order(Base):
     quantity: Mapped[float] = mapped_column(Float, nullable=False)
     price: Mapped[float | None] = mapped_column(Float, nullable=True)
     filled_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Paper commission charged on the fill (PAPER_COMMISSION_PCT).
+    fee: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     # pending | filled | cancelled | rejected
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")

@@ -41,9 +41,29 @@
 
   --shadow-color: 220 40% 20%;
   --ring: var(--brand);
+
+  /* Layered shadows: a tight contact shadow plus a soft ambient one. */
+  --shadow-xs: 0 1px 2px hsl(var(--shadow-color) / 0.06);
+  --shadow-sm:
+    0 1px 2px hsl(var(--shadow-color) / 0.06),
+    0 2px 6px -2px hsl(var(--shadow-color) / 0.06);
+  --shadow-md:
+    0 1px 2px hsl(var(--shadow-color) / 0.05),
+    0 4px 10px -2px hsl(var(--shadow-color) / 0.07),
+    0 12px 28px -8px hsl(var(--shadow-color) / 0.1);
+  --shadow-lg:
+    0 2px 4px hsl(var(--shadow-color) / 0.05),
+    0 12px 24px -6px hsl(var(--shadow-color) / 0.1),
+    0 32px 64px -16px hsl(var(--shadow-color) / 0.16);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 }
 
-.dark {
+/* .am-dark-scope: always-dark panels (sign-in brand panel, call-to-action,
+   code blocks) use the dark tokens in either theme, so text, logo and grid
+   inside them keep their contrast. */
+.dark,
+.am-dark-scope {
   --canvas: #080d18;
   --surface: #101a2e;
   --surface-2: #16223a;
@@ -107,6 +127,7 @@
 
 html {
   background-color: var(--canvas);
+  overflow-x: clip; /* no sideways scrolling from a stray wide element */
 }
 
 body {
@@ -127,12 +148,23 @@ h4,
   letter-spacing: -0.02em;
 }
 
+h1,
+h2,
+h3 {
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
 code,
 pre,
 .font-mono,
 .tabular {
   font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums slashed-zero;
 }
 
 .tabular {
@@ -142,6 +174,7 @@ pre,
 :focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
+  border-radius: 6px;
 }
 
 ::selection {
@@ -163,13 +196,52 @@ pre,
   border: 2px solid var(--canvas);
 }
 
+.am-dark-scope {
+  color: var(--ink);
+  background-color: var(--canvas);
+}
+
 /* --------------------------------------------------------- components ----- */
 @layer components {
   .am-card {
     background-color: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--radius-card);
-    box-shadow: 0 1px 2px hsl(var(--shadow-color) / 0.04);
+    box-shadow: var(--shadow-sm);
+  }
+
+  /* Cards that open or navigate: lift slightly on hover. */
+  .am-card-hover {
+    transition:
+      transform 0.2s var(--ease-out),
+      box-shadow 0.2s var(--ease-out),
+      border-color 0.2s var(--ease-out);
+  }
+  .am-card-hover:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+    border-color: var(--line-strong);
+  }
+
+  /* Loading placeholder with a soft sweep. */
+  .am-skeleton {
+    position: relative;
+    overflow: hidden;
+    border-radius: 8px;
+    background-color: var(--surface-2);
+  }
+  .am-skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in oklab, var(--surface) 70%, transparent),
+      transparent
+    );
+    animation: am-sweep 1.4s var(--ease-in-out) infinite;
   }
 
   .am-panel {
@@ -209,15 +281,16 @@ pre,
     border-radius: 10px;
     padding: 0.625rem 1.1rem;
     transition:
-      transform 0.08s,
+      transform 0.12s var(--ease-out),
       filter 0.15s,
+      box-shadow 0.15s,
       background-color 0.15s,
       border-color 0.15s;
     cursor: pointer;
     white-space: nowrap;
   }
-  .am-btn:active {
-    transform: translateY(1px);
+  .am-btn:active:not(:disabled) {
+    transform: scale(0.97);
   }
   .am-btn:disabled {
     opacity: 0.55;
@@ -231,11 +304,16 @@ pre,
       var(--brand),
       color-mix(in oklab, var(--accent) 55%, var(--brand))
     );
-    box-shadow: 0 6px 18px -8px
-      color-mix(in oklab, var(--brand) 70%, transparent);
+    /* Thin shadow on a coloured surface, tinted with its own hue. */
+    box-shadow:
+      0 1px 2px color-mix(in oklab, var(--brand) 30%, transparent),
+      0 6px 16px -8px color-mix(in oklab, var(--brand) 60%, transparent);
   }
   .am-btn-primary:hover {
     filter: brightness(1.07);
+    box-shadow:
+      0 1px 2px color-mix(in oklab, var(--brand) 30%, transparent),
+      0 10px 22px -10px color-mix(in oklab, var(--brand) 70%, transparent);
   }
 
   .am-btn-ghost {
@@ -299,6 +377,18 @@ pre,
   animation: am-rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes am-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* Staggered entrance for lists of cards: set --i on each child. */
+.am-stagger > * {
+  animation: am-rise 0.45s var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 40ms);
+}
+
 @keyframes am-pulse-line {
   0%,
   100% {
@@ -314,8 +404,14 @@ pre,
 
 @media (prefers-reduced-motion: reduce) {
   .am-rise,
-  .am-pulse {
+  .am-pulse,
+  .am-stagger > *,
+  .am-skeleton::after {
     animation: none;
+  }
+  .am-card-hover:hover,
+  .am-btn:active:not(:disabled) {
+    transform: none;
   }
   * {
     scroll-behavior: auto !important;

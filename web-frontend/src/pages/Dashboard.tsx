@@ -9,6 +9,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { DataSourceBadge } from "../components/DataSourceBadge";
 import { useAuth } from "../contexts/AuthContext";
 import {
   usePortfolio,
@@ -102,9 +103,7 @@ export const Dashboard: React.FC = () => {
             Trading dashboard
           </h1>
         </div>
-        <Badge tone="pos">
-          <span className="h-1.5 w-1.5 rounded-full bg-pos" /> Markets open
-        </Badge>
+        <DataSourceBadge className="flex self-start sm:self-auto" />
       </div>
 
       {/* KPI cards */}
@@ -116,10 +115,20 @@ export const Dashboard: React.FC = () => {
         />
         <StatCard
           label="Daily P&L"
-          value={formatCurrency(portfolio.dailyPnL)}
-          trend={portfolio.dailyPnL >= 0 ? "up" : "down"}
+          value={
+            portfolio.dailyPnL == null
+              ? "N/A"
+              : formatCurrency(portfolio.dailyPnL)
+          }
+          trend={
+            portfolio.dailyPnL == null
+              ? undefined
+              : portfolio.dailyPnL >= 0
+                ? "up"
+                : "down"
+          }
           hint={
-            portfolio.totalValue
+            portfolio.dailyPnL != null && portfolio.totalValue
               ? formatPercentage(portfolio.dailyPnL / portfolio.totalValue)
               : undefined
           }
@@ -143,7 +152,9 @@ export const Dashboard: React.FC = () => {
         <div className="mb-4 flex items-center justify-between">
           <div>
             <h2 className="text-lg font-semibold text-ink">Equity curve</h2>
-            <p className="text-sm text-ink-muted">Trailing 30 days</p>
+            <p className="text-sm text-ink-muted">
+              Current holdings valued at the last 30 days of closes
+            </p>
           </div>
           <Badge tone="brand">30D</Badge>
         </div>
@@ -175,6 +186,7 @@ export const Dashboard: React.FC = () => {
                 stroke={palette.grid}
               />
               <YAxis
+                domain={["auto", "auto"]}
                 tick={{ fontSize: 11, fill: palette.axis }}
                 stroke={palette.grid}
                 tickFormatter={(v: number) => `$${(v / 1000).toFixed(0)}k`}

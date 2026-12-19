@@ -32,13 +32,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 async def get_portfolio_service(
     session: AsyncSession = Depends(get_db),
 ) -> PortfolioService:
-    return PortfolioService(session)
+    # Revalue positions at the latest feed price on every portfolio read.
+    return PortfolioService(session, market=_market_data_service)
 
 
 async def get_trading_service(
     session: AsyncSession = Depends(get_db),
 ) -> TradingService:
-    return TradingService(session)
+    # Paper trading: fills use the latest feed price; no broker is involved.
+    return TradingService(session, market=_market_data_service)
 
 
 async def get_strategy_service(
@@ -50,7 +52,8 @@ async def get_strategy_service(
 async def get_risk_service(
     session: AsyncSession = Depends(get_db),
 ) -> RiskService:
-    return RiskService(session)
+    # Risk is measured from a year of daily closes from the market data feed.
+    return RiskService(session, market=_market_data_service)
 
 
 # MarketDataService is stateless (holds only config from env), so we can

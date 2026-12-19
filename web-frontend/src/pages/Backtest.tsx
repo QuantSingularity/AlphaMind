@@ -1,5 +1,6 @@
 import type React from "react";
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Area,
   Bar,
@@ -26,8 +27,6 @@ interface BacktestConfig {
   endDate: string;
   initialCapital: number;
   benchmark: string;
-  transactionCost: number;
-  slippage: number;
 }
 
 const DEFAULT_CONFIG: BacktestConfig = {
@@ -36,12 +35,19 @@ const DEFAULT_CONFIG: BacktestConfig = {
   endDate: "2023-12-31",
   initialCapital: 100_000,
   benchmark: "SPY",
-  transactionCost: 0.0005,
-  slippage: 0.0002,
 };
 
+// Ratios a backtest could not measure (no losing trade, no movement) are null.
+const ratioOrNA = (v: number | null | undefined) =>
+  v == null || !Number.isFinite(v) ? "N/A" : v.toFixed(2);
+
 export const Backtest: React.FC = () => {
-  const [config, setConfig] = useState<BacktestConfig>(DEFAULT_CONFIG);
+  // A strategy card's "Run a backtest" link passes ?strategy=<id>.
+  const [searchParams] = useSearchParams();
+  const [config, setConfig] = useState<BacktestConfig>(() => ({
+    ...DEFAULT_CONFIG,
+    strategyId: searchParams.get("strategy") ?? DEFAULT_CONFIG.strategyId,
+  }));
   const [result, setResult] = useState<
     (BacktestResult & { equityCurve?: unknown[] }) | null
   >(null);
@@ -87,7 +93,8 @@ export const Backtest: React.FC = () => {
       <div>
         <h1 className="text-3xl font-bold text-ink">Backtesting</h1>
         <p className="mt-1 text-sm text-ink-muted">
-          Run walk-forward out-of-sample backtests on your strategies
+          Run a strategy on daily prices from the market-data feed. One pass
+          over the chosen dates, not walk-forward.
         </p>
       </div>
 
@@ -106,7 +113,7 @@ export const Backtest: React.FC = () => {
               onChange={(e) =>
                 setConfig({ ...config, strategyId: e.target.value })
               }
-              className="w-full border border-line rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-brand"
+              className="am-input"
             >
               <option value="">Select a strategy…</option>
               {(strategies ?? []).map((s) => (
@@ -126,7 +133,7 @@ export const Backtest: React.FC = () => {
               onChange={(e) =>
                 setConfig({ ...config, startDate: e.target.value })
               }
-              className="w-full border border-line rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-brand"
+              className="am-input"
             />
           </div>
           <div>
@@ -139,7 +146,7 @@ export const Backtest: React.FC = () => {
               onChange={(e) =>
                 setConfig({ ...config, endDate: e.target.value })
               }
-              className="w-full border border-line rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-brand"
+              className="am-input"
             />
           </div>
           <div>
@@ -152,41 +159,14 @@ export const Backtest: React.FC = () => {
               onChange={(e) =>
                 setConfig({ ...config, initialCapital: Number(e.target.value) })
               }
-              className="w-full border border-line rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-brand"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-ink-muted mb-1">
-              Transaction Cost (bps)
-            </label>
-            <input
-              type="number"
-              step="0.0001"
-              value={config.transactionCost}
-              onChange={(e) =>
-                setConfig({
-                  ...config,
-                  transactionCost: Number(e.target.value),
-                })
-              }
-              className="w-full border border-line rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-brand"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-ink-muted mb-1">
-              Slippage (bps)
-            </label>
-            <input
-              type="number"
-              step="0.0001"
-              value={config.slippage}
-              onChange={(e) =>
-                setConfig({ ...config, slippage: Number(e.target.value) })
-              }
-              className="w-full border border-line rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-brand"
+              className="am-input"
             />
           </div>
         </div>
+        <p className="mt-3 text-xs text-ink-faint">
+          Costs are fixed in the engine: 0.1% commission and 1 bp slippage on
+          every fill.
+        </p>
         <div className="mt-4 flex items-center space-x-3">
           <button
             onClick={handleRun}
@@ -221,41 +201,46 @@ export const Backtest: React.FC = () => {
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-6">
             {[
               {
-                label: "Total Return",
+                label: "Total return",
                 value: formatPercentage(result.totalReturn),
               },
               {
-                label: "Ann. Return",
-                value: formatPercentage(result.annualisedReturn ?? 0),
+                label: "Ann. return",
+                value: formatPercentage(result.annualisedReturn),
               },
               {
                 label: "Sharpe",
-                value: (result.sharpeRatio ?? 0).toFixed(2),
+                value: ratioOrNA(result.sharpeRatio),
               },
               {
                 label: "Sortino",
-                value: (result.sortinoRatio ?? 0).toFixed(2),
+                value: ratioOrNA(result.sortinoRatio),
               },
               {
-                label: "Max DD",
-                value: formatPercentage(Math.abs(result.maxDrawdown ?? 0)),
+                label: "Max drawdown",
+                value:
+                  result.maxDrawdown == null
+                    ? "N/A"
+                    : `-${formatPercentage(Math.abs(result.maxDrawdown))}`,
               },
               {
-                label: "Win Rate",
-                value: formatPercentage(result.winRate ?? 0),
+                label: "Win rate",
+                value: formatPercentage(result.winRate),
               },
               {
-                label: "Final Capital",
+                label: "Final capital",
                 value: formatCurrency(result.finalCapital),
               },
               {
-                label: "Profit Factor",
-                value: (result.profitFactor ?? 0).toFixed(2),
+                label: "Profit factor",
+                value: ratioOrNA(result.profitFactor),
               },
             ].map(({ label, value }) => (
-              <div key={label} className="am-card p-4">
+              <div key={label} className="am-card min-w-0 p-4">
                 <p className="text-xs text-ink-muted">{label}</p>
-                <p className="text-lg font-bold text-ink mt-1">{value}</p>
+                <p className="mt-1 truncate font-mono text-base font-bold tabular-nums text-ink sm:text-lg">
+                  {value}
+                </p>
               </div>
             ))}
           </div>

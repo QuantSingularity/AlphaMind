@@ -81,3 +81,109 @@ class TestBacktestEquityCurve:
         assert len(body["equityCurve"]) > 0
         point = body["equityCurve"][0]
         assert {"date", "equity", "benchmark", "drawdown"} == set(point.keys())
+
+
+class TestBacktestUsesFeedPrices:
+    """Rule-based API backtests run on the market data feed (synthetic in
+    tests, delayed Yahoo Finance in the app) and say which."""
+
+    def test_momentum_backtest_is_labelled_with_symbol_and_source(self) -> None:
+        response = client.post(
+            "/api/v1/backtest/",
+            json={
+                "strategyId": "strat-001",
+                "startDate": "2024-01-01",
+                "endDate": "2024-12-31",
+                "initialCapital": 100000.0,
+            },
+        )
+        assert response.status_code == 201, response.text
+        body = response.json()
+        assert body["symbol"] == "SPY"
+        assert body["priceSource"] == "synthetic (synthetic)"
+        assert body["equityCurve"][0]["date"] >= "2024-01-01"
+
+    def test_backtest_result_is_saved_to_the_strategy(self) -> None:
+        """The strategy card shows the latest measured backtest, not N/A."""
+        body = client.post(
+            "/api/v1/backtest/",
+            json={
+                "strategyId": "strat-001",
+                "startDate": "2024-01-01",
+                "endDate": "2024-12-31",
+                "initialCapital": 100000.0,
+            },
+        ).json()
+        perf = client.get("/api/v1/strategies/strat-001").json()["performance"]
+        assert perf["totalReturn"] == body["totalReturn"]
+        assert perf["maxDrawdown"] == body["maxDrawdown"]
+        # Beta and alpha are measured against the run's benchmark.
+        assert perf["beta"] is not None and perf["alpha"] is not None
+        curve = client.get("/api/v1/strategies/strat-001/equity-curve").json()
+        assert len(curve["equityCurve"]) == len(body["equityCurve"])
+        assert curve["equityCurve"][-1]["value"] == body["equityCurve"][-1]["equity"]
+        assert curve["basis"].startswith("Latest backtest")
+        runs = client.get("/api/v1/strategies/strat-001/backtests")
+        if runs.status_code == 200:
+            assert any(r["id"] == body["id"] for r in runs.json())
+
+    def test_too_short_range_returns_422(self) -> None:
+        response = client.post(
+            "/api/v1/backtest/",
+            json={
+                "strategyId": "strat-001",
+                "startDate": "2024-01-01",
+                "endDate": "2024-01-10",
+                "initialCapital": 100000.0,
+            },
+        )
+        assert response.status_code == 422
+
+
+class TestModelStrategiesUseFeedPrices:
+    def _strategy(self, kind: str, parameters: dict) -> str:
+        created = client.post(
+            "/api/v1/strategies/",
+            json={
+                "name": f"Tiny {kind}",
+                "description": "test",
+                "type": kind,
+                "parameters": parameters,
+            },
+        )
+        assert created.status_code in (200, 201), created.text
+        return created.json()["id"]
+
+    def _run(self, strategy_id: str):
+        return client.post(
+            "/api/v1/backtest/",
+            json={
+                "strategyId": strategy_id,
+                "startDate": "2023-01-01",
+                "endDate": "2023-12-31",
+                "initialCapital": 100000.0,
+            },
+        )
+
+    def test_rl_agent_runs_on_feed_prices_of_its_tickers(self) -> None:
+        sid = self._strategy(
+            "rl_agent", {"n_assets": 2, "episodes": 1, "max_steps": 10}
+        )
+        response = self._run(sid)
+        assert response.status_code == 201, response.text
+        body = response.json()
+        assert body["symbol"] == "AAPL,MSFT"
+        assert body["priceSource"] == "synthetic (synthetic)"
+        # Evaluated only on the held-out last 20% of the year.
+        assert body["equityCurve"][0]["date"] >= "2023-10-01"
+
+    def test_ml_alpha_runs_on_feed_prices(self) -> None:
+        sid = self._strategy(
+            "ml_alpha",
+            {"symbol": "MSFT", "epochs": 1, "d_model": 8, "dff": 16, "num_layers": 1},
+        )
+        response = self._run(sid)
+        assert response.status_code == 201, response.text
+        body = response.json()
+        assert body["symbol"] == "MSFT"
+        assert body["priceSource"] == "synthetic (synthetic)"

@@ -31,6 +31,8 @@ export default function PortfolioScreen() {
 
   const kpis = useMemo(() => {
     const value = data?.totalValue ?? data?.value ?? 0;
+    // null means today's change is not known (no previous close): show N/A.
+    const known = data?.dailyPnL != null;
     const pnl = data?.dailyPnL ?? 0;
     const priorBase = value - pnl;
     const pnlPct =
@@ -40,14 +42,18 @@ export default function PortfolioScreen() {
       {
         title: "Portfolio Value",
         value: formatCurrency(value),
-        change: `${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(2)}%`,
+        change: known
+          ? `${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(2)}%`
+          : "N/A",
         changeColor,
         icon: "chart-line",
       },
       {
         title: "Daily P&L",
-        value: `${pnl >= 0 ? "+" : ""}${formatCurrency(Math.abs(pnl)).replace("$", "$")}`,
-        change: `${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(2)}%`,
+        value: known
+          ? `${pnl >= 0 ? "+" : ""}${formatCurrency(Math.abs(pnl))}`
+          : "N/A",
+        change: known ? `${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(2)}%` : "",
         changeColor,
         icon: "trending-up",
       },

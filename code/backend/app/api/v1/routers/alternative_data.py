@@ -1,6 +1,13 @@
-"""Alternative data router - satellite, sentiment, SEC filings, social media."""
+"""Alternative data router - the research modules for satellite, sentiment
+and SEC filing data, and their connection status.
 
-from datetime import datetime, timedelta, timezone
+No alternative-data provider is connected: each module needs a provider
+account and API key (for example Sentinel Hub for satellite imagery). Until
+one is, every source reports ``status: "not_connected"``, no data points, no
+update time and no latency, and the records endpoint returns an empty list.
+Nothing here is sample or simulated data.
+"""
+
 from typing import List, Optional
 
 from fastapi import APIRouter, HTTPException, Query
@@ -8,84 +15,60 @@ from pydantic import BaseModel
 
 router = APIRouter()
 
+NOT_CONNECTED = "not_connected"
+
 
 class AlternativeDataSource(BaseModel):
     id: str
     name: str
     type: str
     status: str
-    lastUpdate: str
-    dataPoints: int
+    lastUpdate: Optional[str] = None
+    dataPoints: Optional[int] = None
     description: str
-    latency: str
+    latency: Optional[str] = None
+    module: str
+    requires: str
 
 
-def _now() -> datetime:
-    """Return current UTC time (timezone-aware). Replaces deprecated utcnow()."""
-    return datetime.now(timezone.utc)
-
-
-def _iso(dt: datetime) -> str:
-    return dt.isoformat().replace("+00:00", "Z")
-
-
-_SOURCES: List[dict] = [
+_SOURCES = [
     {
         "id": "alt-001",
-        "name": "SEC 8-K Monitor",
+        "name": "SEC 8-K filings",
         "type": "sec",
-        "status": "active",
-        "lastUpdate": _iso(_now() - timedelta(minutes=12)),
-        "dataPoints": 142_890,
-        "description": "Real-time NLP processing of SEC 8-K filings with sentiment scoring",
-        "latency": "<2 min",
+        "description": "Downloads 8-K filings and scores their text with a "
+        "transformer sentiment model.",
+        "module": "code/backend/analytics/alternative_data/scrapers/sec_8k_monitor.py",
+        "requires": "sec-edgar-downloader and a transformers model; SEC asks "
+        "automated clients to identify themselves",
     },
     {
         "id": "alt-002",
-        "name": "Satellite Imagery Intelligence",
+        "name": "Satellite imagery features",
         "type": "satellite",
-        "status": "active",
-        "lastUpdate": _iso(_now() - timedelta(hours=6)),
-        "dataPoints": 38_400,
-        "description": "Geospatial commodity intelligence - parking lots, oil tanks, crop yield",
-        "latency": "6h",
+        "description": "Extracts geospatial features (for example parking-lot "
+        "or tank activity) from satellite images into time series.",
+        "module": "code/backend/analytics/alternative_data/satellite_processing.py",
+        "requires": "a Sentinel Hub account and API credentials",
     },
     {
         "id": "alt-003",
-        "name": "Social Sentiment Engine",
+        "name": "News and social sentiment",
         "type": "sentiment",
-        "status": "active",
-        "lastUpdate": _iso(_now() - timedelta(minutes=3)),
-        "dataPoints": 2_450_000,
-        "description": "Real-time Twitter/Reddit/StockTwits sentiment aggregation with BERT models",
-        "latency": "<1 min",
-    },
-    {
-        "id": "alt-004",
-        "name": "News NLP Pipeline",
-        "type": "sentiment",
-        "status": "active",
-        "lastUpdate": _iso(_now() - timedelta(minutes=8)),
-        "dataPoints": 890_000,
-        "description": "FinBERT-based news sentiment from 500+ financial news sources",
-        "latency": "~5 min",
-    },
-    {
-        "id": "alt-005",
-        "name": "Credit Card Transaction Flow",
-        "type": "social",
-        "status": "inactive",
-        "lastUpdate": _iso(_now() - timedelta(days=1)),
-        "dataPoints": 12_000_000,
-        "description": "Anonymised consumer spending signals for retail sector analysis",
-        "latency": "24h",
+        "description": "A TensorFlow text model that scores financial news "
+        "and social posts for sentiment.",
+        "module": "code/backend/analytics/alternative_data/sentiment_analysis.py",
+        "requires": "a news or social-media data provider and a trained model",
     },
 ]
+
+for _s in _SOURCES:
+    _s.update(status=NOT_CONNECTED, lastUpdate=None, dataPoints=None, latency=None)
 
 
 @router.get("/sources", response_model=List[AlternativeDataSource])
 async def get_sources():
-    """Return all available alternative data sources."""
+    """Return the alternative-data research modules and their status."""
     return _SOURCES
 
 
@@ -104,56 +87,8 @@ async def get_alternative_data(
     ticker: Optional[str] = Query(None),
     limit: int = Query(50, ge=1, le=500),
 ):
-    """Return alternative data records for a source."""
+    """Records from a source. Empty until a provider is connected."""
     src = next((s for s in _SOURCES if s["id"] == source_id), None)
     if not src:
         raise HTTPException(status_code=404, detail="Data source not found")
-
-    if src["type"] == "sec":
-        return _sec_sample(ticker, limit)
-    elif src["type"] == "sentiment":
-        return _sentiment_sample(ticker, limit)
-    elif src["type"] == "satellite":
-        return _satellite_sample(ticker, limit)
-    return {"sourceId": source_id, "records": []}
-
-
-def _sec_sample(ticker: Optional[str], limit: int) -> List[dict]:
-    tickers = [ticker.upper()] if ticker else ["AAPL", "MSFT", "GOOGL", "TSLA", "JPM"]
-    return [
-        {
-            "ticker": t,
-            "filingDate": (_now() - timedelta(days=i * 3)).strftime("%Y-%m-%d"),
-            "formType": "8-K",
-            "sentimentScore": round(0.62 + i * 0.03, 2),
-            "headline": f"{t} reports material event",
-        }
-        for i, t in enumerate(tickers[:limit])
-    ]
-
-
-def _sentiment_sample(ticker: Optional[str], limit: int) -> List[dict]:
-    tickers = [ticker.upper()] if ticker else ["AAPL", "MSFT", "GOOGL", "TSLA", "JPM"]
-    return [
-        {
-            "ticker": t,
-            "timestamp": _iso(_now() - timedelta(minutes=i * 10)),
-            "source": "Twitter",
-            "sentimentScore": round(0.58 + i * 0.02, 2),
-            "volume": 1200 + i * 150,
-            "bullishPct": round(62 + i * 1.5, 1),
-        }
-        for i, t in enumerate(tickers[:limit])
-    ]
-
-
-def _satellite_sample(ticker: Optional[str], limit: int) -> List[dict]:
-    return [
-        {
-            "location": "Houston, TX",
-            "assetType": "oil_tank",
-            "fillLevel": 0.74,
-            "changeWeekly": 0.05,
-            "captureDate": (_now() - timedelta(days=1)).strftime("%Y-%m-%d"),
-        }
-    ]
+    return []

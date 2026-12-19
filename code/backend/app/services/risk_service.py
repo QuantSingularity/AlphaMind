@@ -1,103 +1,58 @@
 """
-Risk service - computes portfolio risk metrics dynamically from live positions.
+Risk service - risk metrics for one paper portfolio, measured from a year of
+daily closes of its current holdings (via PortfolioService.holdings_history),
+with the shared formulas in app.services.metrics. The portfolio page's 1Y
+metrics come from the same curve, so the two pages agree.
 
-All metrics are derived from positions stored in the database.  No values
-are hard-coded.  The heavy probabilistic models (BayesianVaR, stress testing)
-live in ``risk/`` and are called from here.
+Metrics that cannot be measured (no holdings, no price history) are None.
+VaR and CVaR are historical, one-day, 95%, as a percentage of portfolio
+value. Max drawdown is a positive fraction.
 """
 
 from __future__ import annotations
 
-import math
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
-from db.repositories.position_repository import PositionRepository
+import numpy as np
+from app.services import metrics
+from app.services.market_data_service import MarketDataService
+from app.services.portfolio_service import PortfolioService
+from db.repositories.portfolio_repository import DEMO_PORTFOLIO_ID
 from sqlalchemy.ext.asyncio import AsyncSession
 
-_DEFAULT_PORTFOLIO_ID = "port-001"
-_RISK_FREE_RATE = 0.05  # annual
-_TRADING_DAYS = 252
+_DEFAULT_PORTFOLIO_ID = DEMO_PORTFOLIO_ID
+_HISTORY_DAYS = 365
 
-# Historical scenario shocks (as portfolio-level return %)
+# Historical S&P 500 price-index falls, peak to trough (1987: the one-day
+# fall on Black Monday). Each is applied to the holdings scaled by their
+# measured beta vs SPY; cash is unaffected. Past falls are not forecasts.
 _STRESS_SCENARIOS = [
+    {"name": "2020 COVID crash", "shock": -0.339, "period": "2020-02-19 to 2020-03-23"},
+    {"name": "2022 rate shock", "shock": -0.254, "period": "2022-01-03 to 2022-10-12"},
     {
-        "name": "2020 COVID Crash",
-        "shock": -0.339,
-        "duration": "33 days",
-        "recovery": "5 months",
+        "name": "2008 financial crisis",
+        "shock": -0.568,
+        "period": "2007-10-09 to 2009-03-09",
     },
     {
-        "name": "2022 Rate Shock",
-        "shock": -0.195,
-        "duration": "180 days",
-        "recovery": "14 months",
-    },
-    {
-        "name": "2008 GFC",
-        "shock": -0.565,
-        "duration": "512 days",
-        "recovery": "4.5 years",
-    },
-    {
-        "name": "2000 Dot-com",
+        "name": "2000 dot-com bust",
         "shock": -0.491,
-        "duration": "929 days",
-        "recovery": "7 years",
+        "period": "2000-03-24 to 2002-10-09",
     },
-    {
-        "name": "1987 Black Monday",
-        "shock": -0.226,
-        "duration": "1 day",
-        "recovery": "2 years",
-    },
-    {
-        "name": "+3σ Vol Spike",
-        "shock": -0.092,
-        "duration": "5 days",
-        "recovery": "3 weeks",
-    },
+    {"name": "1987 Black Monday", "shock": -0.205, "period": "1987-10-19 (one day)"},
 ]
-
-# Per-asset beta and annual vol assumptions (used when no live data feed)
-_ASSET_META: Dict[str, Dict[str, float]] = {
-    "AAPL": {"beta": 1.21, "vol": 0.28},
-    "MSFT": {"beta": 0.92, "vol": 0.24},
-    "GOOGL": {"beta": 1.05, "vol": 0.27},
-    "TSLA": {"beta": 1.89, "vol": 0.62},
-    "JPM": {"beta": 0.78, "vol": 0.22},
-    "AMZN": {"beta": 1.14, "vol": 0.30},
-    "NVDA": {"beta": 1.73, "vol": 0.54},
-    "META": {"beta": 1.18, "vol": 0.36},
-}
-_DEFAULT_META = {"beta": 1.0, "vol": 0.25}
-
-# Hard-coded correlation pairs (simplified; a live system would pull from a
-# covariance matrix store)
-_CORR_MATRIX = {
-    ("AAPL", "MSFT"): 0.82,
-    ("AAPL", "GOOGL"): 0.76,
-    ("AAPL", "TSLA"): 0.58,
-    ("AAPL", "JPM"): 0.41,
-    ("MSFT", "GOOGL"): 0.79,
-    ("MSFT", "TSLA"): 0.52,
-    ("MSFT", "JPM"): 0.45,
-    ("GOOGL", "TSLA"): 0.49,
-    ("GOOGL", "JPM"): 0.39,
-    ("TSLA", "JPM"): 0.28,
-}
-
-
-def _corr(a: str, b: str) -> float:
-    if a == b:
-        return 1.0
-    return _CORR_MATRIX.get((a, b), _CORR_MATRIX.get((b, a), 0.3))
 
 
 class RiskService:
-    """Derives all risk metrics from live portfolio data."""
+    """Derives risk metrics from the portfolio's measured daily returns."""
 
-    def __init__(self, session: AsyncSession) -> None:
-        self._repo = PositionRepository(session)
+    def __init__(
+        self, session: AsyncSession, market: Optional[MarketDataService] = None
+    ) -> None:
+        self._portfolio = PortfolioService(session, market=market)
+
+    async def _history(self, portfolio_id: str) -> Dict[str, Any]:
+        return await self._portfolio.holdings_history(portfolio_id, _HISTORY_DAYS)
 
     # ------------------------------------------------------------------
     # Public API
@@ -106,205 +61,177 @@ class RiskService:
     async def get_risk_metrics(
         self, portfolio_id: str = _DEFAULT_PORTFOLIO_ID
     ) -> Dict[str, Any]:
-        """Return VaR, CVaR, Sharpe, Sortino, drawdown, beta, vol from DB."""
-        positions = await self._repo.get_open_positions(portfolio_id)
-        if not positions:
+        h = await self._history(portfolio_id)
+        if len(h["curve"]) < 2:
             return self._empty_metrics()
+        m = metrics.curve_metrics(h["curve"], h["benchmark"])
 
-        nav = sum(p.quantity * p.current_price for p in positions)
-        weights = {
-            p.ticker: (p.quantity * p.current_price / nav) if nav else 0.0
-            for p in positions
-        }
+        def pct(v: Optional[float]) -> Optional[float]:
+            return None if v is None else round(v * 100, 4)
 
-        port_beta = sum(
-            weights[p.ticker] * _ASSET_META.get(p.ticker, _DEFAULT_META)["beta"]
-            for p in positions
+        return metrics.rounded(
+            {
+                "var": pct(m["var95"]),
+                "cvar": pct(m["cvar95"]),
+                "sharpeRatio": m["sharpeRatio"],
+                "sortinoRatio": m["sortinoRatio"],
+                "maxDrawdown": m["maxDrawdown"],
+                "beta": m["beta"],
+                "correlation": self._avg_pairwise_corr(h),
+                "volatility": m["volatility"],
+            }
         )
-
-        # Parametric portfolio variance (simplified Markowitz)
-        port_var_daily = self._portfolio_variance(positions, weights)
-        port_vol_daily = math.sqrt(max(port_var_daily, 0.0))
-        port_vol_annual = port_vol_daily * math.sqrt(_TRADING_DAYS)
-
-        # Parametric VaR / CVaR at 95 % confidence (1-day, % of NAV)
-        z_95 = 1.6449
-        z_99 = 2.3263
-        var_95 = z_95 * port_vol_daily * 100  # as % of NAV
-        cvar_95 = z_99 * port_vol_daily * 100  # approximate ES
-
-        # Annualised return proxy from unrealised PnL growth
-        total_pnl = sum(p.unrealized_pnl for p in positions)
-        ann_return = (total_pnl / (nav - total_pnl)) if (nav - total_pnl) > 0 else 0.0
-        sharpe = (
-            (ann_return - _RISK_FREE_RATE) / port_vol_annual if port_vol_annual else 0.0
-        )
-
-        # Sortino - use downside vol approximation (σ / √2 for symmetric normal)
-        downside_vol = port_vol_annual / math.sqrt(2)
-        sortino = (ann_return - _RISK_FREE_RATE) / downside_vol if downside_vol else 0.0
-
-        # Weighted correlation (avg pairwise)
-        tickers = [p.ticker for p in positions]
-        avg_corr = self._avg_pairwise_corr(tickers, weights)
-
-        # Max drawdown proxy (from individual position entry prices)
-        max_dd = self._portfolio_max_drawdown(positions, nav)
-
-        return {
-            "var": round(var_95, 4),
-            "cvar": round(cvar_95, 4),
-            "sharpeRatio": round(sharpe, 4),
-            "sortinoRatio": round(sortino, 4),
-            "maxDrawdown": round(max_dd, 4),
-            "beta": round(port_beta, 4),
-            "correlation": round(avg_corr, 4),
-            "volatility": round(port_vol_annual, 4),
-        }
 
     async def get_stress_scenarios(
         self, portfolio_id: str = _DEFAULT_PORTFOLIO_ID
     ) -> List[Dict[str, Any]]:
-        """Apply historical shocks to the current NAV."""
-        positions = await self._repo.get_open_positions(portfolio_id)
-        nav = sum(p.quantity * p.current_price for p in positions) if positions else 0.0
-        results = []
-        for scenario in _STRESS_SCENARIOS:
-            pnl = round(nav * scenario["shock"], 2)
-            pct = round(scenario["shock"] * 100, 1)
-            results.append(
-                {
-                    "name": scenario["name"],
-                    "pnl": pnl,
-                    "duration": scenario["duration"],
-                    "recovery": scenario["recovery"],
-                    "portfolioImpact": pct,
-                }
+        """Each historical S&P 500 fall applied to the holdings, scaled by
+        their measured beta vs SPY (1.0 when beta cannot be measured, which
+        ``betaBasis`` says), plus a one-day three-sigma move from the
+        holdings' own measured volatility. Cash is unaffected."""
+        h = await self._history(portfolio_id)
+        holdings = sum(p.quantity * p.current_price for p in h["positions"])
+        nav = h["totalValue"] or holdings
+        m = await self.get_risk_metrics(portfolio_id)
+        beta = m.get("beta")
+        basis = (
+            f"Scaled by measured beta {beta:.2f} vs SPY"
+            if beta is not None
+            else "Beta not measured; applied one for one"
+        )
+        b = beta if beta is not None else 1.0
+        rows = [
+            (sc["name"], sc["shock"] * b, sc["period"], basis)
+            for sc in _STRESS_SCENARIOS
+        ]
+        vol = m.get("volatility")
+        if vol:
+            daily = vol / np.sqrt(252)
+            rows.append(
+                (
+                    "Three-sigma down day",
+                    -3 * daily,
+                    "One trading day",
+                    f"3 x measured daily volatility ({daily * 100:.2f}%)",
+                )
             )
-        return results
+        return [
+            {
+                "name": name,
+                "pnl": round(holdings * shock, 2),
+                "portfolioImpact": (
+                    round(holdings * shock / nav * 100, 1) if nav else None
+                ),
+                "holdingsImpact": round(shock * 100, 1),
+                "duration": period,
+                "recovery": None,
+                "basis": why,
+            }
+            for name, shock, period, why in rows
+        ]
 
     async def get_correlation_matrix(
         self, portfolio_id: str = _DEFAULT_PORTFOLIO_ID
     ) -> List[Dict[str, Any]]:
-        """Return pairwise correlation matrix for all held assets."""
-        positions = await self._repo.get_open_positions(portfolio_id)
-        tickers = [p.ticker for p in positions]
-        matrix = []
-        for row_t in tickers:
-            row: Dict[str, Any] = {"asset": row_t}
-            for col_t in tickers:
-                row[col_t] = _corr(row_t, col_t)
-            matrix.append(row)
-        return matrix
+        """Pairwise correlation of the holdings' daily returns over a year.
+        Empty when there is no price history."""
+        h = await self._history(portfolio_id)
+        returns = self._asset_returns(h)
+        tickers = list(returns)
+        if not tickers:
+            return []
+        corr = (
+            np.corrcoef(np.vstack([returns[t] for t in tickers]))
+            if len(tickers) > 1
+            else np.ones((1, 1))
+        )
+        return [
+            {
+                "asset": a,
+                **{b: round(float(corr[i, j]), 4) for j, b in enumerate(tickers)},
+            }
+            for i, a in enumerate(tickers)
+        ]
 
     async def get_risk_radar(
         self, portfolio_id: str = _DEFAULT_PORTFOLIO_ID
     ) -> List[Dict[str, Any]]:
-        """Return normalised risk radar scores (0–100) from live metrics."""
-        metrics = await self.get_risk_metrics(portfolio_id)
-        positions = await self._repo.get_open_positions(portfolio_id)
-        nav = sum(p.quantity * p.current_price for p in positions) if positions else 1.0
+        """Risk scores from 0 to 100 from the measured metrics. A score that
+        cannot be measured is None."""
+        m = await self.get_risk_metrics(portfolio_id)
+        h = await self._history(portfolio_id)
+        values = [p.quantity * p.current_price for p in h["positions"]]
+        total = sum(values)
+        hhi = sum((v / total) ** 2 for v in values) if total else None
 
-        # Concentration: Herfindahl index scaled 0–100
-        weights = [
-            (p.quantity * p.current_price / nav) if nav else 0.0 for p in positions
-        ]
-        hhi = sum(w**2 for w in weights)
-        concentration = round(hhi * 100, 1)
-
-        # Market risk: VaR / 3 % scaled 0–100
-        market_risk = round(min(metrics["var"] / 3.0 * 100, 100), 1)
-
-        # Leverage: always 0 (no leverage in this implementation)
-        leverage = 0
-
-        # Tail risk: CVaR / 5 % scaled 0–100
-        tail_risk = round(min(metrics["cvar"] / 5.0 * 100, 100), 1)
-
-        # Liquidity: static for now (all positions are large-cap liquid)
-        liquidity = 28
-
-        # Counterparty: static (no OTC exposure)
-        counterparty = 12
+        def scaled(v: Optional[float], full: float) -> Optional[float]:
+            return None if v is None else round(min(v / full * 100, 100), 1)
 
         return [
-            {"metric": "Market Risk", "value": market_risk},
-            {"metric": "Liquidity Risk", "value": liquidity},
-            {"metric": "Concentration", "value": concentration},
-            {"metric": "Leverage", "value": leverage},
-            {"metric": "Tail Risk", "value": tail_risk},
-            {"metric": "Counterparty", "value": counterparty},
+            {"metric": "Market Risk", "value": scaled(m["var"], 3.0)},
+            {"metric": "Liquidity Risk", "value": self._liquidity_score(h)},
+            {
+                "metric": "Concentration",
+                "value": None if hhi is None else round(hhi * 100, 1),
+            },
+            {"metric": "Leverage", "value": 0},
+            {"metric": "Tail Risk", "value": scaled(m["cvar"], 5.0)},
+            # A paper portfolio has no broker or counterparty to measure.
+            {"metric": "Counterparty", "value": None},
         ]
 
     # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------
 
-    def _portfolio_variance(
-        self, positions: List[Any], weights: Dict[str, float]
-    ) -> float:
-        """
-        Compute daily portfolio variance using a simplified covariance matrix.
-        Var_p = Σ_i Σ_j w_i * w_j * σ_i * σ_j * ρ_ij
-        Daily σ = annual σ / √252
-        """
-        var = 0.0
-        for pi in positions:
-            for pj in positions:
-                wi = weights[pi.ticker]
-                wj = weights[pj.ticker]
-                vol_i = _ASSET_META.get(pi.ticker, _DEFAULT_META)["vol"] / math.sqrt(
-                    _TRADING_DAYS
-                )
-                vol_j = _ASSET_META.get(pj.ticker, _DEFAULT_META)["vol"] / math.sqrt(
-                    _TRADING_DAYS
-                )
-                rho = _corr(pi.ticker, pj.ticker)
-                var += wi * wj * vol_i * vol_j * rho
-        return var
+    @staticmethod
+    def _liquidity_score(h: Dict[str, Any]) -> Optional[float]:
+        """Trading days the least liquid holding would take to sell at 10%
+        of its average daily dollar volume (last 20 days); 1 day or more
+        scores 100. None without volume data for every holding."""
+        positions = h["positions"]
+        adv = h.get("dollarVolume") or {}
+        if not positions or any(adv.get(p.ticker, 0) <= 0 for p in positions):
+            return None
+        days = max(
+            p.quantity * p.current_price / (0.10 * adv[p.ticker]) for p in positions
+        )
+        return round(min(days, 1.0) * 100, 1)
 
     @staticmethod
-    def _avg_pairwise_corr(tickers: List[str], weights: Dict[str, float]) -> float:
-        """Weighted-average pairwise correlation across all unique pairs."""
+    def _asset_returns(h: Dict[str, Any]) -> Dict[str, np.ndarray]:
+        return {
+            t: metrics.daily_returns(c) for t, c in h["closes"].items() if len(c) > 2
+        }
+
+    def _avg_pairwise_corr(self, h: Dict[str, Any]) -> Optional[float]:
+        """Value-weighted average correlation over all pairs of holdings."""
+        returns = self._asset_returns(h)
+        tickers = list(returns)
         if len(tickers) < 2:
-            return 1.0
-        total_weight = 0.0
-        weighted_corr = 0.0
+            return None
+        value = {t: 0.0 for t in tickers}
+        for p in h["positions"]:
+            if p.ticker in value:
+                value[p.ticker] += p.quantity * p.current_price
+        corr = np.corrcoef(np.vstack([returns[t] for t in tickers]))
+        num = den = 0.0
         for i in range(len(tickers)):
             for j in range(i + 1, len(tickers)):
-                w = weights[tickers[i]] * weights[tickers[j]]
-                weighted_corr += _corr(tickers[i], tickers[j]) * w
-                total_weight += w
-        return weighted_corr / total_weight if total_weight else 0.5
-
-    @staticmethod
-    def _portfolio_max_drawdown(positions: List[Any], nav: float) -> float:
-        """
-        Estimate max drawdown as the worst unrealised loss across positions
-        scaled by NAV.  This is a lower-bound - a proper simulation would
-        use the full equity curve.
-        """
-        if nav <= 0:
-            return 0.0
-        worst = min(
-            (
-                (p.current_price - p.entry_price) / p.entry_price
-                if p.entry_price > 0
-                else 0.0
-            )
-            for p in positions
-        )
-        return min(worst, 0.0)  # always ≤ 0
+                w = value[tickers[i]] * value[tickers[j]]
+                num += corr[i, j] * w
+                den += w
+        return float(num / den) if den else None
 
     @staticmethod
     def _empty_metrics() -> Dict[str, Any]:
         return {
-            "var": 0.0,
-            "cvar": 0.0,
-            "sharpeRatio": 0.0,
-            "sortinoRatio": 0.0,
-            "maxDrawdown": 0.0,
-            "beta": 1.0,
-            "correlation": 0.0,
-            "volatility": 0.0,
+            "var": None,
+            "cvar": None,
+            "sharpeRatio": None,
+            "sortinoRatio": None,
+            "maxDrawdown": None,
+            "beta": None,
+            "correlation": None,
+            "volatility": None,
         }

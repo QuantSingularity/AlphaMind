@@ -48,6 +48,10 @@ alembic>=1.12.0,<2.0.0
 # imports ai_models.agents / ai_models.environments / ai_models.forecasting)
 torch>=2.0.0,<3.0.0
 tensorflow>=2.15.0,<2.17.0
+# Keras 3.16+ calls np.array(copy=None), which needs NumPy 2; we pin NumPy < 2
+# (TensorFlow 2.16), so cap Keras or saving a model fails with
+# "ValueError: NoneType copy mode not allowed".
+keras>=3.0.0,<3.16.0
 
 # Reinforcement learning
 # gymnasium: verified compatible up to 1.3.0 (the ai_models test suite

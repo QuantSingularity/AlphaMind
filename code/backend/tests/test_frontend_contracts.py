@@ -112,12 +112,14 @@ def test_strategy_equity_curve_contract():
     r = client.get(f"/api/v1/strategies/{strat['id']}/equity-curve")
     assert r.status_code == 200, r.text
     body = r.json()
-    _assert_fields(body, ["equityCurve"], "equity-curve")
-    _assert_fields(
-        _first(body["equityCurve"], "equityCurve"),
-        ["day", "value", "benchmark"],
-        "equity-curve point",
-    )
+    _assert_fields(body, ["equityCurve", "basis"], "equity-curve")
+    # No invented curve (Task 8): empty until a backtest measures one, then
+    # the latest backtest's real curve.
+    if body["equityCurve"]:
+        _assert_fields(body["equityCurve"][0], ["day", "value", "benchmark"], "point")
+        assert body["basis"].startswith("Latest backtest")
+    else:
+        assert body["basis"].startswith("Not yet measured")
 
 
 # ── Risk ─────────────────────────────────────────────────────────────────--
@@ -195,7 +197,21 @@ def test_market_quotes_contract():
     q = _first(r.json(), "GET /api/v1/market-data/quotes")
     _assert_fields(
         q,
-        ["ticker", "last", "bid", "ask", "volume", "open", "high", "low", "close"],
+        [
+            "ticker",
+            "last",
+            "bid",
+            "ask",
+            "volume",
+            "open",
+            "high",
+            "low",
+            "close",
+            "change",
+            "changePercent",
+            "source",
+            "dataType",
+        ],
         "quote",
     )
 
@@ -205,7 +221,22 @@ def test_market_history_contract():
     assert r.status_code == 200, r.text
     bar = _first(r.json(), "GET /api/v1/market-data/historical/AAPL")
     _assert_fields(
-        bar, ["timestamp", "open", "high", "low", "close", "volume"], "ohlcv"
+        bar,
+        ["timestamp", "open", "high", "low", "close", "volume", "source", "dataType"],
+        "ohlcv",
+    )
+    assert r.headers["X-Data-Source"] == bar["source"]
+    assert r.headers["X-Data-Type"] == bar["dataType"]
+
+
+def test_market_status_contract():
+    """The web header and mobile app read /status to label the data source."""
+    r = client.get("/api/v1/market-data/status")
+    assert r.status_code == 200, r.text
+    _assert_fields(
+        r.json(),
+        ["mode", "primarySource", "primaryDataType", "yahooAvailable"],
+        "market status",
     )
 
 
@@ -265,6 +296,11 @@ def test_alternative_data_sources_contract():
     _assert_fields(
         src, ["id", "name", "type", "status", "lastUpdate", "dataPoints"], "source"
     )
+    # No provider is connected: nothing may pretend to be live data.
+    for s in r.json():
+        assert s["status"] == "not_connected"
+        assert s["dataPoints"] is None and s["lastUpdate"] is None
+    assert client.get(f"/api/v1/alternative-data/{src['id']}").json() == []
 
 
 # ── CORS (cross-origin web client) ───────────────────────────────────────--

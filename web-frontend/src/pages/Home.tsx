@@ -1,15 +1,31 @@
 import type React from "react";
+import { lazy, Suspense } from "react";
 import { Link } from "react-router-dom";
 import { Badge, SectionHeading } from "../components/ui";
+import {
+  BACKTEST_INSTRUMENT,
+  BACKTEST_PERIOD,
+  BACKTEST_RESULTS,
+} from "../data/backtestResults";
+
+// The charts library is large: load the results only when the page renders.
+const ResearchResults = lazy(() =>
+  import("../components/ResearchResults").then((m) => ({
+    default: m.ResearchResults,
+  })),
+);
+
+const pct = (v: number, signed = false) =>
+  `${signed && v > 0 ? "+" : ""}${(v * 100).toFixed(1)}%`;
 
 const features = [
   {
     name: "Alternative Data",
     description:
-      "Fuse satellite imagery, SEC filings, and social sentiment into a single tradable signal.",
+      "Research modules for satellite imagery, SEC filings and sentiment. Not yet connected to live feeds.",
     points: [
-      "Satellite occupancy & shipping",
-      "Real-time 8-K monitoring",
+      "Satellite and shipping signal modules",
+      "SEC filing parsers",
       "Earnings-call NLP sentiment",
       "Cross-source signal fusion",
     ],
@@ -18,7 +34,7 @@ const features = [
   {
     name: "Quant Research",
     description:
-      "Machine-learning factor models and regime detection for systematic alpha.",
+      "Machine-learning factor models, regime detection and backtests on real daily prices.",
     points: [
       "ML factor models",
       "Regime-switching detection",
@@ -30,66 +46,27 @@ const features = [
   {
     name: "Execution Engine",
     description:
-      "High-performance routing with adaptive algorithms and microsecond order management.",
+      "A paper-trading desk: simulated fills at delayed market prices. No broker is connected.",
     points: [
-      "Microsecond arbitrage",
-      "Hawkes liquidity forecasting",
-      "Smart order routing",
-      "Adaptive TWAP / VWAP",
+      "MARKET, LIMIT and STOP paper orders",
+      "Fills move cash and positions",
+      "Hawkes liquidity research module",
+      "TWAP / VWAP research modules",
     ],
     icon: "M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z",
   },
   {
     name: "Risk Management",
     description:
-      "Probabilistic risk with regime-aware VaR, stress testing, and live monitoring.",
+      "Risk measured from a year of daily closes of your holdings, with historical stress tests.",
     points: [
-      "Bayesian VaR",
-      "Counterparty CVA / DVA",
-      "Extreme scenario stress",
-      "Real-time risk monitoring",
+      "Historical VaR and CVaR",
+      "Sharpe, Sortino, drawdown, beta",
+      "Historical stress scenarios",
+      "Bayesian VaR research module",
     ],
     icon: "M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z",
   },
-];
-
-const performanceMetrics = [
-  {
-    strategy: "TFT Alpha",
-    sharpeRatio: 2.1,
-    maxDD: "12%",
-    profitFactor: 3.4,
-    winRate: "62%",
-  },
-  {
-    strategy: "RL Portfolio",
-    sharpeRatio: 1.8,
-    maxDD: "15%",
-    profitFactor: 2.9,
-    winRate: "58%",
-  },
-  {
-    strategy: "Hybrid Approach",
-    sharpeRatio: 2.4,
-    maxDD: "9%",
-    profitFactor: 4.1,
-    winRate: "65%",
-  },
-  {
-    strategy: "Sentiment-Enhanced",
-    sharpeRatio: 2.2,
-    maxDD: "11%",
-    profitFactor: 3.7,
-    winRate: "63%",
-  },
-];
-
-const tickers = [
-  { sym: "AAPL", chg: "+1.24%", up: true },
-  { sym: "NVDA", chg: "+2.81%", up: true },
-  { sym: "TSLA", chg: "-0.92%", up: false },
-  { sym: "MSFT", chg: "+0.47%", up: true },
-  { sym: "SPY", chg: "+0.33%", up: true },
 ];
 
 export const Home: React.FC = () => {
@@ -108,20 +85,20 @@ export const Home: React.FC = () => {
         <div className="relative mx-auto max-w-7xl px-4 py-20 sm:px-6 sm:py-28 lg:px-8">
           <div className="mx-auto max-w-3xl text-center">
             <span className="am-rise inline-flex">
-              <Badge tone="brand">Institutional-grade · Quant AI</Badge>
+              <Badge tone="brand">Quant research · Paper trading</Badge>
             </span>
             <h1 className="am-rise mt-6 font-display text-4xl font-bold leading-[1.05] tracking-tight text-ink sm:text-6xl">
-              Where alternative data
+              Where market data
               <br />
               becomes{" "}
               <span className="bg-gradient-to-r from-brand to-accent bg-clip-text text-transparent">
-                durable alpha
+                testable strategies
               </span>
             </h1>
             <p className="am-rise mx-auto mt-6 max-w-xl text-lg text-ink-muted">
-              AlphaMind pairs machine learning, alternative data, and
-              high-frequency execution into one quantitative trading system,
-              built for desks that measure edge in basis points.
+              AlphaMind is a quantitative research and paper-trading platform:
+              backtests on real daily prices, machine-learning research modules,
+              and a simulated trading desk. No real money, no broker.
             </p>
             <div className="am-rise mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
               <Link
@@ -138,26 +115,6 @@ export const Home: React.FC = () => {
               </Link>
             </div>
           </div>
-
-          {/* Live ticker strip */}
-          <div className="am-rise mx-auto mt-14 max-w-3xl">
-            <div className="am-card flex flex-wrap items-center justify-center gap-x-6 gap-y-2 px-5 py-3">
-              <span className="flex items-center gap-2 text-xs font-medium text-ink-muted">
-                <span className="h-2 w-2 rounded-full bg-pos am-pulse" /> Live
-              </span>
-              {tickers.map((t) => (
-                <span
-                  key={t.sym}
-                  className="flex items-center gap-1.5 font-mono text-sm"
-                >
-                  <span className="font-semibold text-ink">{t.sym}</span>
-                  <span className={t.up ? "text-pos" : "text-neg"}>
-                    {t.chg}
-                  </span>
-                </span>
-              ))}
-            </div>
-          </div>
         </div>
       </section>
 
@@ -166,15 +123,12 @@ export const Home: React.FC = () => {
         <SectionHeading
           center
           eyebrow="Capabilities"
-          title="Four engines, one edge"
-          subtitle="Every layer of the stack is built for systematic, risk-aware trading."
+          title="Four areas, one workspace"
+          subtitle="What works today and what is still a research module: see the feature matrix in the README."
         />
         <div className="mt-12 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
           {features.map((f) => (
-            <div
-              key={f.name}
-              className="am-card p-6 transition-transform hover:-translate-y-1"
-            >
+            <div key={f.name} className="am-card am-card-hover p-6">
               <span className="grid h-11 w-11 place-items-center rounded-xl bg-brand-soft text-brand">
                 <svg
                   className="h-6 w-6"
@@ -220,25 +174,25 @@ export const Home: React.FC = () => {
         </div>
       </section>
 
-      {/* Performance */}
+      {/* Backtest results */}
       <section className="border-y border-line bg-surface">
         <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
           <SectionHeading
             center
-            eyebrow="Track record"
-            title="Backtested performance"
-            subtitle="Historical risk-adjusted returns across the core strategy families."
+            eyebrow="Measured, not promised"
+            title="Backtests on real prices"
+            subtitle={`${BACKTEST_INSTRUMENT} daily closes from Yahoo Finance, ${BACKTEST_PERIOD}. Rule-based strategies with 0.1% commission. Past results do not predict future returns.`}
           />
-          <div className="mt-10 overflow-hidden rounded-2xl border border-line">
+          <div className="mt-10 overflow-x-auto rounded-2xl border border-line">
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-surface-2">
                 <tr>
                   {[
                     "Strategy",
+                    "Total return",
                     "Sharpe",
-                    "Max DD",
-                    "Profit Factor",
-                    "Win Rate",
+                    "Max drawdown",
+                    "Round trips",
                   ].map((h) => (
                     <th
                       key={h}
@@ -250,7 +204,7 @@ export const Home: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-line bg-surface">
-                {performanceMetrics.map((m) => (
+                {BACKTEST_RESULTS.map((m) => (
                   <tr
                     key={m.strategy}
                     className="transition-colors hover:bg-surface-2"
@@ -258,22 +212,32 @@ export const Home: React.FC = () => {
                     <td className="px-6 py-4 text-sm font-medium text-ink">
                       {m.strategy}
                     </td>
-                    <td className="px-6 py-4 font-mono text-sm text-pos">
-                      {m.sharpeRatio}
+                    <td className="px-6 py-4 font-mono text-sm text-ink">
+                      {pct(m.totalReturn, true)}
                     </td>
                     <td className="px-6 py-4 font-mono text-sm text-ink-muted">
-                      {m.maxDD}
+                      {m.sharpeRatio.toFixed(2)}
                     </td>
                     <td className="px-6 py-4 font-mono text-sm text-ink-muted">
-                      {m.profitFactor}
+                      -{pct(m.maxDrawdown)}
                     </td>
                     <td className="px-6 py-4 font-mono text-sm text-ink-muted">
-                      {m.winRate}
+                      {m.completedTrades}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          </div>
+          <p className="mt-4 text-center text-xs text-ink-faint">
+            The RL agent and ML alpha strategies run on real prices in the app,
+            but their training is random, so they are not in this reproducible
+            table.
+          </p>
+          <div className="mt-12">
+            <Suspense fallback={<div className="am-skeleton h-80" />}>
+              <ResearchResults sections={["performance"]} />
+            </Suspense>
           </div>
         </div>
       </section>
@@ -287,12 +251,13 @@ export const Home: React.FC = () => {
               Models that learn the regime
             </h2>
             <p className="mt-4 text-base text-ink-muted">
-              AlphaMind continuously adapts to shifting market conditions,
-              discovering structure where traditional factor models go stale.
+              Research implementations you can train and evaluate. The
+              transformer forecaster and the RL agent run inside backtests; the
+              others are library modules.
             </p>
             <ul className="mt-8 space-y-4">
               {[
-                "Temporal Fusion Transformers for multi-horizon forecasting",
+                "Transformer forecaster for next-day returns",
                 "Reinforcement learning for portfolio optimization",
                 "Generative models for market simulation",
                 "Attention mechanisms over time-series structure",
@@ -324,18 +289,18 @@ export const Home: React.FC = () => {
           </div>
           <div className="am-card relative overflow-hidden p-1">
             <div className="am-grid-bg absolute inset-0 opacity-30" />
-            <pre className="relative overflow-x-auto rounded-xl bg-[#080d18] p-6 font-mono text-[13px] leading-relaxed text-[#aeb9d0]">
-              <code>{`# AlphaMind signal pipeline
-from alphamind import Pipeline, TFT, RLAgent
+            <pre className="am-dark-scope relative overflow-x-auto rounded-xl p-6 font-mono text-[13px] leading-relaxed text-ink-muted">
+              <code>{`# Backtest a rule on real prices (code/backend)
+from app.services.backtest_runner import run_rule_based_on_prices
 
-pipe = Pipeline(
-    data=["satellite", "sec_8k", "sentiment"],
-    model=TFT(horizon=20, heads=8),
-    sizing=RLAgent(reward="sharpe"),
+result = run_rule_based_on_prices(
+    "momentum",
+    {"lookback": 20, "threshold": 0.02},
+    prices=spy_daily,  # DataFrame with a "close" column
+    initial_capital=100_000,
 )
-
-signals = pipe.fit(universe="SP500").predict()
-# -> Sharpe 2.4 - MaxDD 9% - PF 4.1`}</code>
+print(result["stats"]["sharpeRatio"], result["completedTrades"])
+# SPY, 2021-2025: Sharpe 0.65, 15 round trips`}</code>
             </pre>
           </div>
         </div>
@@ -343,7 +308,7 @@ signals = pipe.fit(universe="SP500").predict()
 
       {/* CTA */}
       <section className="mx-auto max-w-7xl px-4 pb-24 sm:px-6 lg:px-8">
-        <div className="relative overflow-hidden rounded-3xl border border-line bg-[#080d18] px-8 py-16 text-center">
+        <div className="am-dark-scope relative overflow-hidden rounded-3xl border border-line px-8 py-16 text-center shadow-[var(--shadow-lg)]">
           <div className="am-grid-bg absolute inset-0 opacity-40" />
           <div
             className="pointer-events-none absolute left-1/2 top-0 h-72 w-72 -translate-x-1/2 rounded-full blur-3xl"
@@ -353,10 +318,10 @@ signals = pipe.fit(universe="SP500").predict()
             }}
           />
           <div className="relative">
-            <h2 className="font-display text-3xl font-bold text-white sm:text-4xl">
+            <h2 className="font-display text-3xl font-bold text-ink sm:text-4xl">
               Put the terminal to work
             </h2>
-            <p className="mx-auto mt-4 max-w-lg text-[#aeb9d0]">
+            <p className="mx-auto mt-4 max-w-lg text-ink-muted">
               Spin up the dashboard, wire your strategies, and start backtesting
               in minutes.
             </p>
@@ -371,8 +336,7 @@ signals = pipe.fit(universe="SP500").predict()
                 href="https://github.com/quantsingularity/AlphaMind"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="am-btn px-7 py-3 text-base text-white"
-                style={{ border: "1px solid rgba(255,255,255,0.2)" }}
+                className="am-btn am-btn-ghost px-7 py-3 text-base"
               >
                 View on GitHub
               </a>

@@ -4,41 +4,56 @@ export interface Strategy {
   id: string;
   name: string;
   description: string;
-  type: "TFT" | "RL" | "HYBRID" | "SENTIMENT";
-  status: "active" | "inactive" | "backtesting";
+  /** Strategy types the backend runs (see FEED_STRATEGIES). */
+  type: "momentum" | "mean_reversion" | "ml_alpha" | "rl_agent";
+  status: "active" | "paused" | "inactive" | "backtesting";
   performance: StrategyPerformance;
   parameters: StrategyParameters;
   createdAt: string;
   updatedAt: string;
 }
 
+/** Figures from the strategy's latest completed backtest; null until one runs. */
 export interface StrategyPerformance {
-  sharpeRatio: number;
-  maxDrawdown: number;
-  profitFactor: number;
-  winRate: number;
-  totalReturn: number;
-  volatility: number;
-  alpha: number;
-  beta: number;
+  sharpeRatio: number | null;
+  maxDrawdown: number | null;
+  profitFactor: number | null;
+  winRate: number | null;
+  totalReturn: number | null;
+  volatility: number | null;
+  alpha: number | null;
+  beta: number | null;
 }
 
 export interface StrategyParameters {
   [key: string]: string | number | boolean;
 }
 
+/** Which provider produced a quote or bar. */
+export type MarketDataSource = "yahoo_finance" | "polygon" | "synthetic";
+/** How fresh the data is. Yahoo Finance data is delayed, never real-time. */
+export type MarketDataType = "delayed" | "end_of_day" | "synthetic";
+
 export interface MarketData {
   ticker: string;
+  /** When the backend produced the quote (UTC). */
   timestamp: string;
-  bid: number;
-  ask: number;
+  /** Trading session the prices belong to (YYYY-MM-DD). */
+  asOf?: string | null;
+  /** Free providers have no order book, so bid/ask are usually null. */
+  bid: number | null;
+  ask: number | null;
   last: number;
   volume: number;
   high: number;
   low: number;
   open: number;
   close: number;
-  source?: string;
+  previousClose?: number | null;
+  change?: number | null;
+  changePercent?: number | null;
+  source?: MarketDataSource;
+  dataType?: MarketDataType;
 }
 
 export interface OHLCV {
@@ -48,6 +63,21 @@ export interface OHLCV {
   low: number;
   close: number;
   volume: number;
+  source?: MarketDataSource;
+  dataType?: MarketDataType;
+}
+
+export interface MarketDataStatus {
+  mode: "auto" | "yahoo" | "synthetic";
+  primarySource: MarketDataSource;
+  primaryDataType: MarketDataType;
+  yahooInstalled: boolean;
+  yahooAvailable: boolean;
+  polygonConfigured: boolean;
+  fallback?: string | null;
+  cooldownUntil?: string | null;
+  lastSuccess?: string | null;
+  lastError?: string | null;
 }
 
 export interface Position {
@@ -80,9 +110,14 @@ export interface Portfolio {
   totalValue: number;
   cash: number;
   positions: Position[];
-  dailyPnL: number;
+  /** null when a holding has no previous close: shown as N/A. */
+  dailyPnL: number | null;
   totalPnL: number;
   allocation: AssetAllocation[];
+  initialCapital?: number;
+  /** e.g. "yahoo_finance (delayed)", "synthetic (synthetic)" or "stored". */
+  priceSource?: string;
+  pricesAsOf?: string | null;
 }
 
 export interface AssetAllocation {
@@ -91,15 +126,16 @@ export interface AssetAllocation {
   percentage: number;
 }
 
+/** Measured from a year of daily closes; null when not measurable. */
 export interface RiskMetrics {
-  var: number; // Value at Risk
-  cvar: number; // Conditional Value at Risk
-  sharpeRatio: number;
-  sortinoRatio: number;
-  maxDrawdown: number;
-  beta: number;
-  correlation: number;
-  volatility: number;
+  var: number | null; // historical 1-day 95% VaR, % of portfolio value
+  cvar: number | null; // average loss beyond VaR, % of portfolio value
+  sharpeRatio: number | null;
+  sortinoRatio: number | null;
+  maxDrawdown: number | null; // positive fraction
+  beta: number | null; // vs SPY
+  correlation: number | null;
+  volatility: number | null;
 }
 
 export interface BacktestResult {
@@ -153,11 +189,16 @@ export interface AlternativeDataSource {
   id: string;
   name: string;
   type: "satellite" | "sentiment" | "sec" | "social";
-  status: "active" | "inactive";
-  lastUpdate: string;
-  dataPoints: number;
+  /** "not_connected" until a provider account and key are configured. */
+  status: "active" | "inactive" | "not_connected";
+  lastUpdate: string | null;
+  dataPoints: number | null;
   description?: string;
-  latency?: string;
+  latency?: string | null;
+  /** Repository file with the research module. */
+  module?: string;
+  /** What connecting a live provider needs. */
+  requires?: string;
 }
 
 export interface ApiResponse<T> {
@@ -170,6 +211,8 @@ export interface ApiError {
   message: string;
   code: string;
   details?: unknown;
+  /** FastAPI error body field. */
+  detail?: unknown;
 }
 
 export interface User {
@@ -222,4 +265,6 @@ export interface ResearchPaper {
   category: string;
   year: number;
   url?: string;
+  /** Repository file that implements or uses the paper. */
+  usedIn?: string;
 }

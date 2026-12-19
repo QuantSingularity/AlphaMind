@@ -5,7 +5,6 @@ import {
   EmptyState,
   ErrorState,
   SectionHeading,
-  Spinner,
   StatCard,
 } from "../components/ui";
 import { formatNumber } from "../utils/format";
@@ -46,20 +45,22 @@ export const AlternativeData: React.FC = () => {
   } = useAlternativeDataSources();
 
   const list = sources ?? [];
-  const activeCount = list.filter((s) => s.status === "active").length;
-  const totalPoints = list.reduce((sum, s) => sum + (s.dataPoints ?? 0), 0);
+  const connected = list.filter((s) => s.status === "active");
+  const points = connected.reduce((sum, s) => sum + (s.dataPoints ?? 0), 0);
 
   return (
     <div className="space-y-8">
       <SectionHeading
         eyebrow="Signals"
         title="Alternative data"
-        subtitle="Non-traditional data feeds processed into tradable signals."
+        subtitle="Research modules for satellite, filing and sentiment data, and what each needs to go live."
       />
 
       {isLoading && (
-        <div className="flex justify-center py-20">
-          <Spinner />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="am-skeleton h-24" />
+          ))}
         </div>
       )}
 
@@ -73,20 +74,46 @@ export const AlternativeData: React.FC = () => {
       {!isLoading && !isError && (
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <StatCard label="Active sources" value={String(activeCount)} />
-            <StatCard label="Total sources" value={String(list.length)} />
-            <StatCard label="Data points" value={formatNumber(totalPoints)} />
+            <StatCard
+              label="Connected feeds"
+              value={String(connected.length)}
+            />
+            <StatCard label="Research modules" value={String(list.length)} />
+            <StatCard
+              label="Data points"
+              value={connected.length ? formatNumber(points) : "N/A"}
+              hint={connected.length ? undefined : "No feed connected yet"}
+            />
           </div>
+
+          {connected.length === 0 && list.length > 0 && (
+            <div className="am-card flex gap-4 border-l-4 border-l-warn p-5">
+              <div className="text-sm leading-relaxed text-ink-muted">
+                <p className="font-medium text-ink">
+                  No live feed is connected.
+                </p>
+                <p className="mt-1">
+                  The code for each module is in the repository, but none
+                  receives data until a provider account and API key are
+                  configured. No sample or simulated alternative data is shown.
+                </p>
+              </div>
+            </div>
+          )}
 
           {list.length === 0 ? (
             <EmptyState
-              title="No data sources connected"
-              hint="Connected feeds will appear here with their status and latency."
+              title="No data sources configured"
+              hint="Alternative-data modules will appear here with their status."
             />
           ) : (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              {list.map((source) => (
-                <div key={source.id} className="am-card p-6">
+            <div className="am-stagger grid grid-cols-1 gap-4 lg:grid-cols-2">
+              {list.map((source, i) => (
+                <div
+                  key={source.id}
+                  className="am-card flex flex-col p-6"
+                  style={{ "--i": i } as React.CSSProperties}
+                >
                   <div className="flex items-start gap-4">
                     <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
                       <svg
@@ -112,7 +139,9 @@ export const AlternativeData: React.FC = () => {
                         <Badge
                           tone={source.status === "active" ? "pos" : "neutral"}
                         >
-                          {source.status}
+                          {source.status === "active"
+                            ? "Connected"
+                            : "Not connected"}
                         </Badge>
                       </div>
                       <p className="mt-0.5 text-xs font-medium uppercase tracking-wide text-ink-faint">
@@ -123,30 +152,34 @@ export const AlternativeData: React.FC = () => {
                           {source.description}
                         </p>
                       )}
-                      <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm">
-                        <div>
-                          <p className="text-ink-faint">Data points</p>
-                          <p className="font-mono tabular-nums text-ink">
-                            {formatNumber(source.dataPoints ?? 0)}
-                          </p>
-                        </div>
-                        {source.latency && (
-                          <div>
-                            <p className="text-ink-faint">Latency</p>
-                            <p className="font-mono tabular-nums text-ink">
-                              {source.latency}
-                            </p>
-                          </div>
-                        )}
-                        <div>
-                          <p className="text-ink-faint">Updated</p>
-                          <p className="text-ink">
-                            {timeAgo(source.lastUpdate)}
-                          </p>
-                        </div>
-                      </div>
                     </div>
                   </div>
+                  <dl className="mt-4 space-y-2 border-t border-line pt-4 text-sm">
+                    {source.requires && (
+                      <div>
+                        <dt className="text-ink-faint">To go live it needs</dt>
+                        <dd className="text-ink">{source.requires}</dd>
+                      </div>
+                    )}
+                    {source.module && (
+                      <div>
+                        <dt className="text-ink-faint">Code</dt>
+                        <dd>
+                          <code className="break-all rounded bg-surface-2 px-1.5 py-0.5 text-xs text-ink-muted">
+                            {source.module}
+                          </code>
+                        </dd>
+                      </div>
+                    )}
+                    {source.lastUpdate && (
+                      <div>
+                        <dt className="text-ink-faint">Updated</dt>
+                        <dd className="text-ink">
+                          {timeAgo(source.lastUpdate)}
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
                 </div>
               ))}
             </div>

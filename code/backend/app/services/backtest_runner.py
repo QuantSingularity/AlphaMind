@@ -39,10 +39,11 @@ backtest is reproducible given the same inputs.
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, TypedDict
+from typing import Any, Dict, List, Optional, TypedDict
 
 import numpy as np
 import pandas as pd
+from app.services import metrics
 from app.services.synthetic_market_data import generate_ohlcv
 from backend.market_data.backtesting import (
     BacktestEngine,
@@ -64,6 +65,9 @@ class Trajectory(TypedDict):
     equity: List[float]  # length N+1; equity[0] == initial_capital
     benchmark: List[float]  # length N+1; buy-and-hold reference, same scale
     trade_flags: List[bool]  # length N+1; True on days a trade executed
+    # Return of each completed round trip (buy, then the sell that closes
+    # it), after costs; None when the strategy has no discrete trades.
+    trade_returns: Optional[List[float]]
 
 
 def _business_dates(start_date: str, n: int) -> List[str]:
@@ -146,6 +150,8 @@ def _run_rl_agent_trajectory(
         equity=equity,
         benchmark=benchmark,
         trade_flags=trade_flags,
+        # Continuous rebalancing between assets: no round trips to count.
+        trade_returns=None,
     )
 
 
@@ -155,12 +161,17 @@ def _run_ml_alpha_trajectory(
     start_date: str,
     end_date: str,
     initial_capital: float,
+    prices: Optional[pd.DataFrame] = None,
 ) -> Trajectory:
-    """Train an ai_models forecaster and trade its directional signal."""
+    """Train an ai_models forecaster and trade its directional signal, on
+    the given daily prices or, without them, on seeded synthetic prices."""
     from ai_models.config import TransformerConfig
     from ai_models.forecasting import AdvancedTimeSeriesForecaster
 
-    prices = generate_ohlcv(symbol, start_date, end_date, seed=parameters.get("seed"))
+    if prices is None:
+        prices = generate_ohlcv(
+            symbol, start_date, end_date, seed=parameters.get("seed")
+        )
     closes = prices["close"].to_numpy(dtype=np.float32)
 
     input_len = int(parameters.get("input_seq_length", 20))
@@ -249,6 +260,24 @@ def _run_rule_based_trajectory(
 ) -> Trajectory:
     """Simple, real momentum / mean-reversion rules (no ai_models needed)."""
     prices = generate_ohlcv(symbol, start_date, end_date, seed=parameters.get("seed"))
+    engine = _run_rule_based_engine(
+        strategy_type, parameters, symbol, prices, start_date, end_date, initial_capital
+    )
+    return _trajectory_from_engine(engine, prices, symbol, initial_capital)
+
+
+def _run_rule_based_engine(
+    strategy_type: str,
+    parameters: Dict[str, Any],
+    symbol: str,
+    prices: pd.DataFrame,
+    start_date: str,
+    end_date: str,
+    initial_capital: float,
+) -> BacktestEngine:
+    """Run a momentum / mean-reversion rule over ``prices`` (a frame with a
+    DatetimeIndex and at least a ``close`` column) and return the finished
+    engine. Signals use each day's close and orders fill at that close."""
     lookback = int(parameters.get("lookback", 20))
     closes = prices["close"]
 
@@ -297,7 +326,213 @@ def _run_rule_based_trajectory(
         end_date=end_date,
     )
     engine.run(strategy_fn)
-    return _trajectory_from_engine(engine, prices, symbol, initial_capital)
+    return engine
+
+
+def _completed_round_trips(engine: BacktestEngine) -> int:
+    """Long-only rules: every filled SELL closes a position, so it ends one
+    completed (round-trip) trade. A position still open at the end is not
+    counted."""
+    return sum(1 for o in engine.filled_orders if o.side == OrderSide.SELL)
+
+
+def _round_trip_returns(engine: BacktestEngine) -> List[float]:
+    """Return of each completed round trip, after commission: the sale
+    proceeds over the average cost of the shares sold, minus 1."""
+    cost: Dict[str, float] = {}
+    qty: Dict[str, float] = {}
+    out: List[float] = []
+    for o in engine.filled_orders:
+        q, p = float(o.filled_quantity or o.quantity), float(o.filled_price)
+        c = float(getattr(o, "commission", 0.0) or 0.0)
+        if o.side == OrderSide.BUY:
+            cost[o.symbol] = cost.get(o.symbol, 0.0) + q * p + c
+            qty[o.symbol] = qty.get(o.symbol, 0.0) + q
+        elif qty.get(o.symbol, 0.0) > 0:
+            basis = cost[o.symbol] / qty[o.symbol] * q
+            out.append((q * p - c) / basis - 1 if basis else 0.0)
+            cost[o.symbol] -= basis
+            qty[o.symbol] -= q
+    return out
+
+
+def run_rule_based_on_prices(
+    strategy_type: str,
+    parameters: Dict[str, Any],
+    prices: pd.DataFrame,
+    initial_capital: float,
+    symbol: str = "SYMBOL",
+) -> Dict[str, Any]:
+    """Backtest ``momentum`` or ``mean_reversion`` on a supplied daily price
+    series, for example real Yahoo Finance history, instead of the synthetic
+    series the API uses. Same rules, engine, costs (0.1% commission, 1 bp
+    slippage) and metrics as ``run_backtest_detailed``.
+
+    Returns ``stats`` and ``benchmarkStats`` (buy-and-hold of the same series,
+    no costs) in the ``run_backtest_detailed`` shape, plus ``completedTrades``
+    (round trips), ``openPositionAtEnd`` and ``trades`` (each fill's date,
+    side and price). ``stats["totalTrades"]`` equals ``completedTrades``.
+    """
+    if strategy_type not in ("momentum", "mean_reversion"):
+        raise ValueError(f"Unsupported strategy_type for real prices: {strategy_type}")
+    if not isinstance(prices.index, pd.DatetimeIndex) or "close" not in prices:
+        raise ValueError("prices needs a DatetimeIndex and a 'close' column")
+    if len(prices) < 2:
+        raise ValueError("prices needs at least two rows")
+    prices = prices.sort_index()
+    start = str(prices.index[0].date())
+    end = str(prices.index[-1].date())
+    engine = _run_rule_based_engine(
+        strategy_type, parameters, symbol, prices, start, end, initial_capital
+    )
+    trajectory = _trajectory_from_engine(engine, prices, symbol, initial_capital)
+    benchmark = Trajectory(
+        dates=trajectory["dates"],
+        equity=trajectory["benchmark"],
+        benchmark=trajectory["benchmark"],
+        trade_flags=[False] * len(trajectory["dates"]),
+        trade_returns=None,
+    )
+    return {
+        "trajectory": trajectory,
+        "stats": _compute_full_stats(trajectory, initial_capital),
+        "benchmarkStats": _compute_full_stats(benchmark, initial_capital),
+        "completedTrades": _completed_round_trips(engine),
+        "trades": [
+            {
+                "date": str(pd.Timestamp(o.filled_time).date()),
+                "side": o.side.value,
+                "price": float(o.filled_price),
+            }
+            for o in engine.filled_orders
+        ],
+        "openPositionAtEnd": bool(engine.portfolio.get_position(symbol).quantity > 0),
+    }
+
+
+def run_ml_alpha_on_prices(
+    parameters: Dict[str, Any],
+    prices: pd.DataFrame,
+    initial_capital: float,
+    symbol: str = "SYMBOL",
+) -> Dict[str, Any]:
+    """ml_alpha on a supplied daily price series (for example delayed Yahoo
+    Finance closes): trains on the first 80% of windows and trades only the
+    held-out last 20%. Returns ``stats`` in the run_backtest_detailed shape."""
+    prices = prices.sort_index()
+    trajectory = _run_ml_alpha_trajectory(
+        parameters,
+        symbol,
+        str(prices.index[0].date()),
+        str(prices.index[-1].date()),
+        initial_capital,
+        prices=prices,
+    )
+    return {"stats": _compute_full_stats(trajectory, initial_capital)}
+
+
+def run_rl_agent_on_prices(
+    parameters: Dict[str, Any],
+    closes: pd.DataFrame,
+    volumes: pd.DataFrame,
+    initial_capital: float,
+) -> Dict[str, Any]:
+    """DDPG portfolio agent on real daily closes of several stocks.
+
+    Trains on random windows of the first 80% of days and is evaluated once,
+    without exploration noise, on the held-out last 20%. Observations use
+    prices up to day t and the reward is the t -> t+1 return, so there is no
+    lookahead. There is no macro data, so the macro inputs are zeros. The
+    benchmark is an equal-weight buy-and-hold of the same stocks over the
+    test window. PPO is not offered on real prices (its environment differs),
+    so ``algorithm`` is always ``ddpg`` here.
+    """
+    from ai_models.agents import DDPGTradingAgent
+    from ai_models.config import DDPGConfig, TradingEnvConfig
+    from ai_models.environments import TradingEnvironment
+
+    closes = closes.sort_index().dropna()
+    volumes = volumes.reindex(closes.index).fillna(0.0)
+    n_assets = closes.shape[1]
+    split = int(len(closes) * 0.8)
+    window = 10
+    max_steps = int(parameters.get("max_steps", 60))
+    episodes = int(parameters.get("episodes", 10))
+    if split - max_steps - 1 < 1 or len(closes) - split < window + 2:
+        raise ValueError(
+            f"Date range too short for rl_agent: {len(closes)} trading days; "
+            f"need at least {int((max_steps + window + 4) / 0.8)}"
+        )
+    seed = int(parameters.get("seed", 0))
+    px = closes.to_numpy(dtype=np.float32)
+    vol = volumes.to_numpy(dtype=np.float32)
+    vol = vol / (vol[:split].mean(axis=0, keepdims=True) + 1e-8)
+
+    class HistoricalEnv(TradingEnvironment):
+        """Replays a slice of real prices instead of simulating them."""
+
+        def __init__(self, lo: int, hi: int, steps: int, random_start: bool):
+            super().__init__(
+                TradingEnvConfig(
+                    n_assets=n_assets,
+                    window=window,
+                    max_steps=steps,
+                    transaction_cost=float(parameters.get("transaction_cost", 0.001)),
+                )
+            )
+            self._lo, self._hi, self._random = lo, hi, random_start
+            self._rng = np.random.default_rng(seed)
+
+        def reset(self, seed=None, options=None):
+            self.current_step = 0
+            self.current_weights = (
+                np.ones(self.n_assets, dtype=np.float32) / self.n_assets
+            )
+            last_start = self._hi - self.max_steps - 1
+            start = (
+                int(self._rng.integers(self._lo, last_start + 1))
+                if self._random
+                else self._lo
+            )
+            self.prices = px[start : start + self.max_steps + 1]
+            self.log_returns = np.diff(np.log(self.prices), axis=0)
+            self.volumes = vol[start : start + self.max_steps]
+            self.macro = np.zeros((self.max_steps, self.n_macro), dtype=np.float32)
+            self._start = start
+            return self._get_obs(), {}
+
+    train_env = HistoricalEnv(0, split, max_steps, random_start=True)
+    agent = DDPGTradingAgent(train_env, config=DDPGConfig(use_cuda=False))
+    agent.train(num_episodes=episodes, max_steps=max_steps)
+
+    test_steps = len(closes) - split - 1
+    test_env = HistoricalEnv(split, len(closes), test_steps, random_start=False)
+    state, _ = test_env.reset()
+    equity = [initial_capital]
+    flags = [False]
+    prev = test_env.current_weights.copy()
+    done = False
+    while not done:
+        action = agent.select_action(state, add_noise=False)
+        state, reward, done, truncated, _ = test_env.step(action)
+        equity.append(equity[-1] * float(np.exp(reward)))
+        flags.append(not np.allclose(test_env.current_weights, prev, atol=1e-3))
+        prev = test_env.current_weights.copy()
+        done = done or truncated
+    n = len(equity)
+    test_px = px[split : split + n]
+    benchmark = (initial_capital * (test_px / test_px[0]).mean(axis=1)).tolist()
+    dates = [str(d.date()) for d in closes.index[split : split + n]]
+    trajectory = Trajectory(
+        dates=dates,
+        equity=equity,
+        benchmark=benchmark,
+        trade_flags=flags,
+        trade_returns=None,
+    )
+    stats = _compute_full_stats(trajectory, initial_capital)
+    stats["algorithm"] = "ddpg"
+    return {"stats": stats, "tickers": list(closes.columns)}
 
 
 def _trajectory_from_engine(
@@ -314,6 +549,7 @@ def _trajectory_from_engine(
             equity=[initial_capital],
             benchmark=[initial_capital],
             trade_flags=[False],
+            trade_returns=[],
         )
     dates = [str(p["time"].date()) for p in points]
     equity = [float(p["equity"]) for p in points]
@@ -325,7 +561,11 @@ def _trajectory_from_engine(
     equity_arr = np.array(equity)
     trade_flags = [False] + list(np.abs(np.diff(equity_arr)) > 1e-9)
     return Trajectory(
-        dates=dates, equity=equity, benchmark=benchmark, trade_flags=trade_flags
+        dates=dates,
+        equity=equity,
+        benchmark=benchmark,
+        trade_flags=trade_flags,
+        trade_returns=_round_trip_returns(engine),
     )
 
 
@@ -359,40 +599,16 @@ def _compute_simple_stats(
     trajectory: Trajectory, initial_capital: float
 ) -> Dict[str, Any]:
     """The 6-field subset app.services.strategy_service.complete_backtest
-    stores (used by the async /api/v1/strategies/backtest flow)."""
-    equity = np.array(trajectory["equity"])
-    trade_flags = np.array(trajectory["trade_flags"])
-    total_return = float(equity[-1] / initial_capital - 1) if initial_capital else 0.0
-    step_returns = np.diff(equity) / np.where(equity[:-1] == 0, 1, equity[:-1])
-    volatility = (
-        float(np.std(step_returns) * np.sqrt(_TRADING_DAYS_PER_YEAR))
-        if len(step_returns)
-        else 0.0
-    )
-    mean_return = float(np.mean(step_returns)) if len(step_returns) else 0.0
-    sharpe_ratio = (
-        float((mean_return * _TRADING_DAYS_PER_YEAR) / volatility)
-        if volatility > 0
-        else 0.0
-    )
-    running_max = np.maximum.accumulate(equity)
-    drawdowns = np.where(running_max > 0, (equity - running_max) / running_max, 0.0)
-    max_drawdown = float(abs(drawdowns.min())) if len(drawdowns) else 0.0
-
-    total_trades = int(trade_flags.sum())
-    if total_trades > 0 and len(step_returns):
-        trade_returns = step_returns[trade_flags[1:]]
-        win_rate = float(np.mean(trade_returns > 0)) if len(trade_returns) else 0.0
-    else:
-        win_rate = 0.0
-
+    stores (used by the async /api/v1/strategies/backtest flow). Same
+    formulas as the full stats."""
+    full = _compute_full_stats(trajectory, initial_capital)
     return {
-        "final_capital": float(equity[-1]),
-        "total_return": total_return,
-        "sharpe_ratio": sharpe_ratio,
-        "max_drawdown": max_drawdown,
-        "total_trades": total_trades,
-        "win_rate": win_rate,
+        "final_capital": full["finalCapital"],
+        "total_return": full["totalReturn"],
+        "sharpe_ratio": full["sharpeRatio"],
+        "max_drawdown": full["maxDrawdown"],
+        "total_trades": full["totalTrades"],
+        "win_rate": full["winRate"],
     }
 
 
@@ -400,77 +616,39 @@ def _compute_full_stats(
     trajectory: Trajectory, initial_capital: float
 ) -> Dict[str, Any]:
     """The full field set app/api/v1/routers/backtest.py's BacktestResult
-    needs (used by the live, frontend-facing /api/v1/backtest endpoint)."""
+    needs, from the shared formulas in app.services.metrics. Trade counts and
+    win rates are over completed round trips, not days. A metric that cannot
+    be measured (for example a Sharpe ratio with no price movement) is None."""
     dates = trajectory["dates"]
-    equity = np.array(trajectory["equity"])
-    benchmark = np.array(trajectory["benchmark"])
-    trade_flags = np.array(trajectory["trade_flags"])
+    equity = np.array(trajectory["equity"], dtype=float)
+    benchmark = np.array(trajectory["benchmark"], dtype=float)
 
     total_return = float(equity[-1] / initial_capital - 1) if initial_capital else 0.0
-    n_days = max(len(equity) - 1, 1)
-    annualised_return = (
-        float((1 + total_return) ** (_TRADING_DAYS_PER_YEAR / n_days) - 1)
-        if total_return > -1
-        else -1.0
+    m = metrics.curve_metrics(equity)
+    dd = metrics.drawdowns(equity)
+    max_drawdown = m["maxDrawdown"] or 0.0
+    annualised = m["annualisedReturn"]
+    calmar_ratio = (
+        float(annualised / max_drawdown)
+        if annualised is not None and max_drawdown > 0
+        else None
     )
-
-    step_returns = np.diff(equity) / np.where(equity[:-1] == 0, 1, equity[:-1])
-    volatility = (
-        float(np.std(step_returns) * np.sqrt(_TRADING_DAYS_PER_YEAR))
-        if len(step_returns)
-        else 0.0
-    )
-    mean_return = float(np.mean(step_returns)) if len(step_returns) else 0.0
-    sharpe_ratio = (
-        float((mean_return * _TRADING_DAYS_PER_YEAR) / volatility)
-        if volatility > 0
-        else 0.0
-    )
-
-    downside_returns = step_returns[step_returns < 0]
-    downside_vol = (
-        float(np.std(downside_returns) * np.sqrt(_TRADING_DAYS_PER_YEAR))
-        if len(downside_returns)
-        else 0.0
-    )
-    sortino_ratio = (
-        float((mean_return * _TRADING_DAYS_PER_YEAR) / downside_vol)
-        if downside_vol > 0
-        else 0.0
-    )
-
-    running_max = np.maximum.accumulate(equity)
-    drawdowns = np.where(running_max > 0, (equity - running_max) / running_max, 0.0)
-    max_drawdown = float(abs(drawdowns.min())) if len(drawdowns) else 0.0
-    calmar_ratio = float(annualised_return / max_drawdown) if max_drawdown > 0 else 0.0
 
     max_drawdown_duration = 0
     current_run = 0
-    for d in drawdowns:
+    for d in dd:
         if d < 0:
             current_run += 1
             max_drawdown_duration = max(max_drawdown_duration, current_run)
         else:
             current_run = 0
 
-    total_trades = int(trade_flags.sum())
-    wins = step_returns[step_returns > 0]
-    losses = step_returns[step_returns < 0]
-    win_rate = float(len(wins) / len(step_returns)) if len(step_returns) else 0.0
-    gross_profit = float(wins.sum() * initial_capital)
-    gross_loss = float(abs(losses.sum()) * initial_capital)
-    profit_factor = (
-        float(gross_profit / gross_loss)
-        if gross_loss > 0
-        else (0.0 if not len(wins) else 10.0)
-    )
-    avg_win = float(wins.mean()) if len(wins) else 0.0
-    avg_loss = float(losses.mean()) if len(losses) else 0.0
+    trades = metrics.trade_stats(trajectory.get("trade_returns"))
 
-    best_month = 0.0
-    worst_month = 0.0
+    best_month = None
+    worst_month = None
     if len(dates) > 1:
-        equity_series = pd.Series(equity[1:], index=pd.to_datetime(dates[1:]))
+        equity_series = pd.Series(equity, index=pd.to_datetime(dates))
         monthly = equity_series.resample("ME").last().pct_change().dropna()
         if len(monthly):
             best_month = float(monthly.max())
@@ -481,7 +659,7 @@ def _compute_full_stats(
             "date": dates[i],
             "equity": round(float(equity[i]), 2),
             "benchmark": round(float(benchmark[i]), 2),
-            "drawdown": round(float(drawdowns[i]) * 100, 3),
+            "drawdown": round(float(dd[i]) * 100, 3),
         }
         for i in range(len(dates))
     ]
@@ -489,17 +667,17 @@ def _compute_full_stats(
     return {
         "finalCapital": float(equity[-1]),
         "totalReturn": total_return,
-        "annualisedReturn": annualised_return,
-        "sharpeRatio": sharpe_ratio,
-        "sortinoRatio": sortino_ratio,
+        "annualisedReturn": annualised if annualised is not None else 0.0,
+        "sharpeRatio": m["sharpeRatio"],
+        "sortinoRatio": m["sortinoRatio"],
         "calmarRatio": calmar_ratio,
         "maxDrawdown": max_drawdown,
         "maxDrawdownDuration": max_drawdown_duration,
-        "winRate": win_rate,
-        "profitFactor": profit_factor,
-        "totalTrades": total_trades,
-        "avgWin": avg_win,
-        "avgLoss": avg_loss,
+        "winRate": trades["winRate"],
+        "profitFactor": trades["profitFactor"],
+        "totalTrades": trades["totalTrades"],
+        "avgWin": trades["avgWin"],
+        "avgLoss": trades["avgLoss"],
         "bestMonth": best_month,
         "worstMonth": worst_month,
         "equityCurve": equity_curve,
