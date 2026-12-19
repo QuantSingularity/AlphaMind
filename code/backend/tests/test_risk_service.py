@@ -47,7 +47,9 @@ class TestRiskService:
         perf = await PortfolioService(db_session, market=mk).get_performance("1Y")
         for key in ("sharpeRatio", "sortinoRatio", "maxDrawdown", "volatility", "beta"):
             assert risk[key] == perf["metrics"][key], key
-        assert risk["var"] == pytest.approx(perf["metrics"]["var95"] * 100, abs=1e-3)
+        # Performance rounds VaR as a fraction to 4 decimals (0.01 percentage points),
+        # so the two can differ by up to half of that step.
+        assert risk["var"] == pytest.approx(perf["metrics"]["var95"] * 100, abs=5e-3)
 
     async def test_var_matches_the_formula_on_the_curve(self, db_session):
         await seed_positions(db_session)
