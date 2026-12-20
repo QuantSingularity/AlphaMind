@@ -1,7 +1,7 @@
 """Run backtests on the market data feed's daily closes.
 
 Shared by POST /api/v1/backtest/ and the background strategy backtests, so
-both use the same prices and the same labels. All four strategy types run on
+both use the same prices and the same labels. All five strategy types run on
 feed prices (delayed Yahoo Finance, or labelled synthetic if the feed falls
 back); SIMULATED_SOURCE remains for callers that still simulate.
 """
@@ -20,7 +20,7 @@ from app.services.backtest_runner import (
 )
 from app.services.market_data_service import MarketDataService
 
-RULE_BASED = ("momentum", "mean_reversion")
+RULE_BASED = ("momentum", "mean_reversion", "trend")
 FEED_STRATEGIES = RULE_BASED + ("ml_alpha", "rl_agent")
 # rl_agent default universe: the first n_assets of these tracked stocks.
 RL_DEFAULT_TICKERS = ["AAPL", "MSFT", "GOOGL", "AMZN", "NVDA", "META", "JPM", "V"]
@@ -82,7 +82,7 @@ async def run_on_feed(
         return {
             "stats": out["stats"],
             "symbol": ",".join(tickers),
-            "priceSource": frames[0][1],
+            "priceSource": ", ".join(sorted({source for _, source in frames})),
         }
 
     symbol = str(parameters.get("symbol") or default_symbol).upper()

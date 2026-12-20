@@ -35,6 +35,7 @@ class BacktestRun(Base):
     error_message: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     # Daily [{"date", "equity", "benchmark"}] of the run, as JSON; empty for
     # runs stored before migration 009.
+    result_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     equity_curve_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(

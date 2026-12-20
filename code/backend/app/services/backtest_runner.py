@@ -41,7 +41,9 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Optional, TypedDict
 
+import threading
 import numpy as np
+
 import pandas as pd
 from app.services import metrics
 from app.services.synthetic_market_data import generate_ohlcv
@@ -53,6 +55,7 @@ from backend.market_data.backtesting import (
 )
 
 logger = logging.getLogger(__name__)
+_INIT_LOCK = threading.Lock()
 
 _TRADING_DAYS_PER_YEAR = 252
 
@@ -274,6 +277,10 @@ def _run_rule_based_engine(
     start_date: str,
     end_date: str,
     initial_capital: float,
+    *,
+    commission: float = 0.001,
+    slippage: float = 0.0001,
+    signal_lag: int = 0,
 ) -> BacktestEngine:
     """Run a momentum / mean-reversion rule over ``prices`` (a frame with a
     DatetimeIndex and at least a ``close`` column) and return the finished
@@ -283,7 +290,7 @@ def _run_rule_based_engine(
 
     if strategy_type == "momentum":
         threshold = float(parameters.get("threshold", 0.02))
-        momentum = closes.pct_change(lookback)
+        momentum = closes.pct_change(lookback).shift(signal_lag)
 
         def signal_for(date: Any) -> str:
             m = momentum.get(date)
@@ -291,11 +298,28 @@ def _run_rule_based_engine(
                 return "flat"
             return "buy" if m > threshold else "sell" if m < -threshold else "flat"
 
+    elif strategy_type == "buy_hold":
+
+        def signal_for(date: Any) -> str:
+            return "buy"
+
+    elif strategy_type == "trend":
+        # Decide at yesterday's close, trade at today's close.
+        above = (closes - closes.rolling(lookback).mean()).shift(1)
+
+        def signal_for(date: Any) -> str:
+            gap = above.get(date)
+            if gap is None or np.isnan(gap):
+                return "flat"
+            return "buy" if gap > 0 else "sell"
+
     else:  # mean_reversion
         z_threshold = float(parameters.get("z_threshold", 1.0))
         rolling_mean = closes.rolling(lookback).mean()
         rolling_std = closes.rolling(lookback).std()
-        zscore = (closes - rolling_mean) / rolling_std.replace(0, np.nan)
+        zscore = ((closes - rolling_mean) / rolling_std.replace(0, np.nan)).shift(
+            signal_lag
+        )
 
         def signal_for(date: Any) -> str:
             z = zscore.get(date)
@@ -314,6 +338,12 @@ def _run_rule_based_engine(
         price = float(bar[symbol]["close"])
         if signal == "buy" and position.quantity <= 0:
             qty = (portfolio.cash * 0.95) / price
+            if strategy_type == "buy_hold":
+                qty = (
+                    portfolio.cash
+                    / (price * (1 + commission) * (1 + slippage))
+                    * (1 - 1e-10)
+                )
             if qty > 0:
                 engine.place_order(BacktestOrder(symbol, OrderSide.BUY, qty))
         elif signal == "sell" and position.quantity > 0:
@@ -324,6 +354,8 @@ def _run_rule_based_engine(
         initial_cash=initial_capital,
         start_date=start_date,
         end_date=end_date,
+        commission_rate=commission,
+        slippage_params={"value": slippage},
     )
     engine.run(strategy_fn)
     return engine
@@ -362,6 +394,10 @@ def run_rule_based_on_prices(
     prices: pd.DataFrame,
     initial_capital: float,
     symbol: str = "SYMBOL",
+    *,
+    commission: float = 0.001,
+    slippage: float = 0.0001,
+    signal_lag: int = 0,
 ) -> Dict[str, Any]:
     """Backtest ``momentum`` or ``mean_reversion`` on a supplied daily price
     series, for example real Yahoo Finance history, instead of the synthetic
@@ -373,7 +409,7 @@ def run_rule_based_on_prices(
     (round trips), ``openPositionAtEnd`` and ``trades`` (each fill's date,
     side and price). ``stats["totalTrades"]`` equals ``completedTrades``.
     """
-    if strategy_type not in ("momentum", "mean_reversion"):
+    if strategy_type not in ("momentum", "mean_reversion", "trend", "buy_hold"):
         raise ValueError(f"Unsupported strategy_type for real prices: {strategy_type}")
     if not isinstance(prices.index, pd.DatetimeIndex) or "close" not in prices:
         raise ValueError("prices needs a DatetimeIndex and a 'close' column")
@@ -383,7 +419,16 @@ def run_rule_based_on_prices(
     start = str(prices.index[0].date())
     end = str(prices.index[-1].date())
     engine = _run_rule_based_engine(
-        strategy_type, parameters, symbol, prices, start, end, initial_capital
+        strategy_type,
+        parameters,
+        symbol,
+        prices,
+        start,
+        end,
+        initial_capital,
+        commission=commission,
+        slippage=slippage,
+        signal_lag=signal_lag,
     )
     trajectory = _trajectory_from_engine(engine, prices, symbol, initial_capital)
     benchmark = Trajectory(
@@ -439,7 +484,7 @@ def run_rl_agent_on_prices(
 ) -> Dict[str, Any]:
     """DDPG portfolio agent on real daily closes of several stocks.
 
-    Trains on random windows of the first 80% of days and is evaluated once,
+    Trains on the first 70%, validates on the next 10% and is evaluated once,
     without exploration noise, on the held-out last 20%. Observations use
     prices up to day t and the reward is the t -> t+1 return, so there is no
     lookahead. There is no macro data, so the macro inputs are zeros. The
@@ -451,22 +496,25 @@ def run_rl_agent_on_prices(
     from ai_models.config import DDPGConfig, TradingEnvConfig
     from ai_models.environments import TradingEnvironment
 
+    import torch
+
     closes = closes.sort_index().dropna()
     volumes = volumes.reindex(closes.index).fillna(0.0)
     n_assets = closes.shape[1]
+    train_end = int(len(closes) * 0.7)
     split = int(len(closes) * 0.8)
     window = 10
     max_steps = int(parameters.get("max_steps", 60))
     episodes = int(parameters.get("episodes", 10))
-    if split - max_steps - 1 < 1 or len(closes) - split < window + 2:
+    if train_end <= max_steps or len(closes) - split < window + 2:
         raise ValueError(
             f"Date range too short for rl_agent: {len(closes)} trading days; "
-            f"need at least {int((max_steps + window + 4) / 0.8)}"
+            f"need at least {max(int(np.ceil((max_steps+1)/0.7)), 5*(window+1)+1)}"
         )
     seed = int(parameters.get("seed", 0))
     px = closes.to_numpy(dtype=np.float32)
     vol = volumes.to_numpy(dtype=np.float32)
-    vol = vol / (vol[:split].mean(axis=0, keepdims=True) + 1e-8)
+    vol = vol / (vol[:train_end].mean(axis=0, keepdims=True) + 1e-8)
 
     class HistoricalEnv(TradingEnvironment):
         """Replays a slice of real prices instead of simulating them."""
@@ -501,24 +549,55 @@ def run_rl_agent_on_prices(
             self._start = start
             return self._get_obs(), {}
 
-    train_env = HistoricalEnv(0, split, max_steps, random_start=True)
-    agent = DDPGTradingAgent(train_env, config=DDPGConfig(use_cuda=False))
+        def step(self, action):
+            # Historical slices have steps+1 closes, including the final reward.
+            obs, reward, _, truncated, info = super().step(action)
+            return obs, reward, self.current_step >= self.max_steps, truncated, info
+
+    if not (
+        0 <= seed <= 2**32 - 1
+        and 1 <= episodes <= 500
+        and 1 <= max_steps <= 500
+        and episodes * max_steps <= 30000
+    ):
+        raise ValueError(
+            "Use a nonnegative 32-bit seed, 1–500 episodes and steps, at most 30,000 total steps"
+        )
+    train_env = HistoricalEnv(0, train_end, max_steps, random_start=True)
+    # Keep other requests' replay sampling and exploration independent.
+    config = DDPGConfig(
+        use_cuda=False,
+        **{
+            k: float(parameters[k])
+            for k in ("actor_lr", "critic_lr", "gamma")
+            if k in parameters
+        },
+    )
+    with _INIT_LOCK, torch.random.fork_rng(devices=[]):
+        torch.random.default_generator.manual_seed(seed)
+        agent = DDPGTradingAgent(train_env, config=config)
+    agent.replay_buffer.rng.seed(seed)
+    agent.noise.rng = np.random.default_rng(seed)
     agent.train(num_episodes=episodes, max_steps=max_steps)
 
-    test_steps = len(closes) - split - 1
-    test_env = HistoricalEnv(split, len(closes), test_steps, random_start=False)
-    state, _ = test_env.reset()
-    equity = [initial_capital]
-    flags = [False]
-    prev = test_env.current_weights.copy()
-    done = False
-    while not done:
-        action = agent.select_action(state, add_noise=False)
-        state, reward, done, truncated, _ = test_env.step(action)
-        equity.append(equity[-1] * float(np.exp(reward)))
-        flags.append(not np.allclose(test_env.current_weights, prev, atol=1e-3))
-        prev = test_env.current_weights.copy()
-        done = done or truncated
+    def evaluate(lo, hi):
+        env = HistoricalEnv(lo, hi, hi - lo - 1, random_start=False)
+        state, _ = env.reset()
+        equity = [initial_capital]
+        flags = [False]
+        prev = env.current_weights.copy()
+        for _ in range(env.max_steps):
+            action = agent.select_action(state, add_noise=False)
+            state, reward, done, truncated, _ = env.step(action)
+            equity.append(equity[-1] * float(np.exp(reward)))
+            flags.append(not np.allclose(env.current_weights, prev, atol=1e-3))
+            prev = env.current_weights.copy()
+            if done or truncated:
+                break
+        return equity, flags
+
+    validation, _ = evaluate(train_end, split)
+    equity, flags = evaluate(split, len(closes))
     n = len(equity)
     test_px = px[split : split + n]
     benchmark = (initial_capital * (test_px / test_px[0]).mean(axis=1)).tolist()
@@ -531,7 +610,15 @@ def run_rl_agent_on_prices(
         trade_returns=None,
     )
     stats = _compute_full_stats(trajectory, initial_capital)
-    stats["algorithm"] = "ddpg"
+    stats.update(
+        algorithm="ddpg",
+        seed=seed,
+        episodes=episodes,
+        maxSteps=max_steps,
+        validationReturn=validation[-1] / initial_capital - 1,
+        testStart=dates[0],
+        testEnd=dates[-1],
+    )
     return {"stats": stats, "tickers": list(closes.columns)}
 
 

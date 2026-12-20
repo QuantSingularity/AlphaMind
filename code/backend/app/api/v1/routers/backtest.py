@@ -30,7 +30,7 @@ from app.services.backtest_prices import (
 from app.services.backtest_runner import run_backtest_detailed
 from app.services.market_data_service import MarketDataError, MarketDataService
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 router = APIRouter()
 
@@ -39,7 +39,7 @@ class BacktestRequest(BaseModel):
     strategyId: str
     startDate: str
     endDate: str
-    initialCapital: float
+    initialCapital: float = Field(gt=0, allow_inf_nan=False)
     benchmark: str = "SPY"
     # Costs are fixed in the engine (0.1% commission, 1 bp slippage); any
     # transactionCost / slippage sent by older clients is ignored.
@@ -86,12 +86,15 @@ class BacktestResult(BaseModel):
     bestMonth: Optional[float] = None
     worstMonth: Optional[float] = None
     equityCurve: List[EquityPoint] = []
-    # Instrument and price source; rl_agent and ml_alpha still simulate.
+    validationReturn: Optional[float] = None
+    testStart: Optional[str] = None
+    testEnd: Optional[str] = None
+    seed: Optional[int] = None
+    episodes: Optional[int] = None
+    maxSteps: Optional[int] = None
+    completedAt: Optional[str] = None
     symbol: Optional[str] = None
     priceSource: Optional[str] = None
-
-
-_BACKTEST_STORE: List[dict] = []
 
 
 @router.post("/", response_model=BacktestResult, status_code=201)
@@ -149,7 +152,7 @@ async def run_backtest(
         payload.endDate,
         payload.initialCapital,
     )
-    await svc.complete_backtest(
+    completed = await svc.complete_backtest(
         run["id"],
         final_capital=metrics["finalCapital"],
         total_return=metrics["totalReturn"],
@@ -158,6 +161,7 @@ async def run_backtest(
         total_trades=metrics.get("totalTrades"),
         win_rate=metrics.get("winRate"),
         equity_curve=metrics.get("equityCurve"),
+        details={**metrics, **price_info},
     )
 
     result = {
@@ -169,11 +173,93 @@ async def run_backtest(
         **metrics,
         **price_info,
     }
-    _BACKTEST_STORE.append(result)
+    result["completedAt"] = completed["completedAt"]
     return result
 
 
 @router.get("/{strategy_id}", response_model=List[BacktestResult])
-async def get_backtest_results(strategy_id: str):
+async def get_backtest_results(
+    strategy_id: str, svc: StrategyService = Depends(get_strategy_service)
+):
     """Return all backtest results for a strategy."""
-    return [r for r in _BACKTEST_STORE if r["strategyId"] == strategy_id]
+    return await svc.detailed_results(strategy_id)
+
+
+class ComparisonRequest(BaseModel):
+    startDate: str
+    endDate: str
+    initialCapital: float = Field(gt=0, allow_inf_nan=False)
+    commissionBps: float = Field(default=10, ge=0, le=200)
+    slippageBps: float = Field(default=1, ge=0, le=200)
+
+
+@router.post("/compare")
+async def compare_spy(
+    payload: ComparisonRequest,
+    svc: StrategyService = Depends(get_strategy_service),
+    market: MarketDataService = Depends(get_market_data_service),
+):
+    """Run a fresh comparison on a single SPY snapshot without changing cards."""
+    import asyncio
+    from datetime import datetime, timezone
+    from app.services.backtest_prices import daily_prices, RULE_BASED
+    from app.services.backtest_runner import run_rule_based_on_prices
+
+    try:
+        prices, source = await daily_prices(
+            market, "SPY", payload.startDate, payload.endDate
+        )
+    except (ValueError, MarketDataError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    entries = [("Buy and hold SPY", "buy_hold", {})]
+    for strategy in await svc.list_strategies():
+        params = strategy["parameters"]
+        if (
+            strategy["type"] in RULE_BASED
+            and str(params.get("symbol", "SPY")).upper() == "SPY"
+        ):
+            entries.append((strategy["name"], strategy["type"], params))
+    if len(entries) > 31:
+        raise HTTPException(422, "Comparison supports up to 30 SPY strategies")
+
+    def evaluate():
+        rows = []
+        for name, kind, params in entries:
+            result = run_rule_based_on_prices(
+                kind,
+                params,
+                prices.copy(),
+                payload.initialCapital,
+                symbol="SPY",
+                commission=payload.commissionBps / 10000,
+                slippage=payload.slippageBps / 10000,
+                signal_lag=1,
+            )
+            stats = result["stats"]
+            rows.append(
+                {
+                    "name": name,
+                    "fills": len(result["trades"]),
+                    **{
+                        key: stats[key]
+                        for key in (
+                            "totalReturn",
+                            "maxDrawdown",
+                            "sharpeRatio",
+                            "totalTrades",
+                        )
+                    },
+                }
+            )
+        return sorted(rows, key=lambda r: r["totalReturn"], reverse=True)
+
+    rows = await asyncio.to_thread(evaluate)
+    return {
+        **payload.model_dump(),
+        "startDate": str(prices.index.min().date()),
+        "endDate": str(prices.index.max().date()),
+        "completedAt": datetime.now(timezone.utc).isoformat(),
+        "priceSource": source,
+        "symbol": "SPY",
+        "rows": rows,
+    }

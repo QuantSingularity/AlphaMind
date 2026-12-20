@@ -93,7 +93,7 @@ Status: **Working** (does what it says), **Partial** (works with gaps), **Demo d
 | Portfolio                           | One paper portfolio per user (`portfolios` table, migration 004) with stored cash; new accounts start with $100,000 of paper cash; the demo user gets the seeded demo portfolio. Positions are revalued at the latest feed price (labelled with source and date); daily P&L uses the previous close and is N/A when one is missing                     | `code/backend/app/services/portfolio_service.py`, `code/backend/db/repositories/portfolio_repository.py`, `code/backend/tests/test_user_portfolios.py` | Working   | Equity curve shows current holdings, not past trades                                              |
 | Trading                             | Paper trading only, no broker. MARKET orders fill at the latest feed price plus 0.05% slippage; LIMIT and STOP orders fill when the price crosses them (checked whenever the portfolio or orders are read). Fills move cash and positions at average cost; no short selling; orders that cannot be paid for are refused (400) or, if pending, rejected | `code/backend/app/services/trading_service.py`, `code/backend/tests/test_trading_service.py`                                                           | Working   | Pending orders only fill when someone reads the portfolio; no background matcher; no fees         |
 | Backtests: momentum, mean reversion | Real rules through the `BacktestEngine` order simulator, on the market data feed's daily closes (delayed Yahoo Finance; labelled synthetic if the feed falls back)                                                                                                                                                                                     | `code/backend/app/services/backtest_runner.py`, `backtest_prices.py`                                                                                   | Working   | Daily bars only                                                                                   |
-| Backtest: `rl_agent`                | DDPG portfolio agent on real daily closes of its `tickers` (default AAPL, MSFT, GOOGL, AMZN, NVDA): trains on random windows of the first 80% of days, evaluated once on the last 20%                                                                                                                                                                  | `run_rl_agent_on_prices` in `backtest_runner.py`                                                                                                       | Working   | DDPG only on real prices; no macro inputs (zeros); results vary between runs                      |
+| Backtest: `rl_agent`                | DDPG portfolio agent on real daily closes of its `tickers` (default AAPL, MSFT, GOOGL, AMZN, NVDA): trains on the first 70%, validates on the next 10% and tests on the final 20%                                                                                                                                                                  | `run_rl_agent_on_prices` in `backtest_runner.py`                                                                                                       | Working   | DDPG only on real prices; no macro inputs (zeros); results depend on seed and feed                      |
 | Backtest: `ml_alpha`                | Trains a Transformer forecaster on 80% of real daily returns and trades its next-day forecast over the held-out 20%; one forecast per trading day                                                                                                                                                                                                      | `run_ml_alpha_on_prices` in `backtest_runner.py`                                                                                                       | Working   | Results vary between runs; may trade rarely                                                       |
 | Strategy cards                      | No seeded figures: a strategy's Sharpe, return, drawdown and win rate are empty (N/A) until one of its backtests completes, then show that backtest's result; no invented equity curve                                                                                                                                                                 | `code/backend/app/services/strategy_service.py`, migration `006_unseed_strategy_figures.py`                                                            | Working   | API backtests still use synthetic prices                                                          |
 | Risk metrics                        | Measured from a year of daily closes of the current holdings: historical 1-day 95% VaR and CVaR, Sharpe, Sortino, max drawdown, volatility, beta vs SPY and correlation, with the shared formulas in `app/services/metrics.py`; N/A when not measurable                                                                                                | `code/backend/app/services/risk_service.py`, `code/backend/app/services/metrics.py`, `code/backend/tests/test_metrics.py`                              | Working   | Stress scenarios apply index falls one for one; liquidity and counterparty radar scores are fixed |
@@ -192,12 +192,12 @@ These are historical simulations with untuned default parameters, not a record o
 | Buy and hold SPY (benchmark) | 2021-01-04 to 2025-12-31, SPY daily                                                                               |       +98.1% |         0.89 |           -24.5% | 0 (held throughout) |
 | Momentum                     | 2021-01-04 to 2025-12-31, SPY daily                                                                               |       +38.1% |         0.65 |           -22.7% |        15 (+1 open) |
 | Mean reversion               | 2021-01-04 to 2025-12-31, SPY daily                                                                               |       +18.3% |         0.33 |           -18.1% |                  26 |
-| RL agent (`rl_agent`)        | Not yet measured: runs on real prices in the app, but training is random, so it is not in this reproducible table |          N/A |          N/A |              N/A |                 N/A |
+| RL agent (`rl_agent`)        | Not yet measured: uses a separate held-out evaluation window and multi-stock benchmark |          N/A |          N/A |              N/A |                 N/A |
 | ML alpha (`ml_alpha`)        | Not yet measured: runs on real prices in the app, but training is random, so it is not in this reproducible table |          N/A |          N/A |              N/A |                 N/A |
 
 <!-- generated:strategy-table:end -->
 
-`rl_agent` and `ml_alpha` are left unmeasured rather than estimated. The app's strategy cards used to show hard-coded figures (for example a Sharpe of 2.31 for "Momentum Alpha") that no backtest produced; Task 8 removed them.
+The fixed SPY table excludes the model strategies. See the [separate DDPG sensitivity check](docs/BACKTEST_RESULTS.md#ddpg-sensitivity-check-20-december-2026) for the held-out results. The app's strategy cards used to show hard-coded figures (for example a Sharpe of 2.31 for "Momentum Alpha") that no backtest produced; Task 8 removed them.
 
 ## Charts
 
@@ -398,7 +398,8 @@ Taken from the app's OpenAPI schema. Every data endpoint needs `Authorization: B
 | GET    | `/api/v1/strategies/{strategy_id}/performance`    | Strategy performance figures                  | Bearer token   |
 | GET    | `/api/v1/strategies/{strategy_id}/equity-curve`   | Latest backtest's equity curve                | Bearer token   |
 | POST   | `/api/v1/backtest/`                               | Run a backtest and wait for the result        | Bearer token   |
-| GET    | `/api/v1/backtest/{strategy_id}`                  | Backtest results kept in memory               | Bearer token   |
+| GET    | `/api/v1/backtest/{strategy_id}`                  | Stored detailed results since migration 010   | Bearer token   |
+| POST   | `/api/v1/backtest/compare`                        | Compare SPY rules on one feed snapshot        | Bearer token   |
 | GET    | `/api/v1/risk/metrics`                            | Risk metrics                                  | Bearer token   |
 | GET    | `/api/v1/risk/stress-scenarios`                   | Stress scenarios                              | Bearer token   |
 | GET    | `/api/v1/risk/correlation-matrix`                 | Correlation matrix                            | Bearer token   |
@@ -500,14 +501,14 @@ Work on the `shassani` branch, one milestone at a time; each is tested and pushe
 
 Found during Tasks 1–8 and not done, because they need a design decision, an outside service or more time:
 
-- **Reproducible model results.** `rl_agent` and `ml_alpha` run on real prices in the app, but their training is random, so they stay out of the README table, which `--check` must reproduce exactly.
+- **Reproducible model results.** DDPG has a separate held-out window and benchmark. Transformer training remains stochastic. Neither is ranked in the fixed SPY table.
 - **Counterparty risk.** Not applicable to a paper portfolio with no broker; returned as null and not drawn.
 - **Alternative data feeds.** Satellite, SEC and social modules are research code; no live provider is connected (these need provider accounts and keys).
 - **App restyle.** A light-theme restyle of the web app was raised during Task 2. The UI pass below fixed contrast, shadows, type and motion; a full redesign was not done.
 - **Auth tokens in localStorage.** The web app keeps its JWT in `localStorage`, readable by any script that runs on the page. Moving it to an HttpOnly, Secure, SameSite cookie needs cookie-based auth in the API plus CSRF protection, and changes the mobile client too.
 - **nginx configs not run.** The new security headers in `web-frontend/nginx.conf` and `infrastructure/docker/nginx.frontend.conf` were not checked with `nginx -t`: no nginx binary or image was available locally.
 - **Profile editing and notifications.** There is no API to change a display name, and no notification service; Settings says so instead of offering controls that save nothing.
-- **Walk-forward backtests and adjustable costs.** Backtests are one pass over the chosen dates with fixed costs (0.1% commission, 1 bp slippage); the form no longer offers cost fields the engine ignored.
+- **Walk-forward backtests and adjustable costs.** Individual backtests still use fixed costs. SPY comparisons accept adjustable commission and slippage. Rolling retraining remains open.
 
 ## Development Log
 
@@ -516,6 +517,20 @@ Changes made on the `shassani` branch, one task at a time, newest first.
 ### Paper order feedback and refresh rates (2026-12-20)
 
 Web and mobile order forms show the API rejection reason. Mobile Features distinguishes working tools from research and disconnected feeds. Portfolio, positions, quotes and orders refresh once a minute, performance and provider status every five minutes. Manual refresh and mutation invalidation remain available.
+
+### Strategy ownership, run history and SPY comparisons (2026-12-20)
+
+Run `python -m alembic upgrade head` from `code/backend` before starting an Alembic-managed database. Migration 010 stores strategy ownership and detailed results. Legacy and seeded strategies remain shared. New strategies belong to the signed-in user. Accounts using the shared demo login also share that identity.
+
+The strategy builder supports momentum, mean reversion, moving-average trend and DDPG. Trend decisions use the previous close. Cards identify the latest completed run. History includes return bars, dates, source labels and CSV export. Missing historical metadata stays unavailable.
+
+Compare SPY strategies on the Backtest page uses a single price snapshot, a common window and adjustable costs for all eligible rules and buy-and-hold. All comparison signals use the previous close. The comparison does not overwrite card results. Individual momentum and mean-reversion runs retain their original same-close convention.
+
+### Reproducible DDPG evaluation (2026-12-20)
+
+The feed runner uses a chronological 70/10/20 split. Volume normalization uses training data only. Training windows, exploration, replay sampling and CPU network initialization use a fixed seed. Validation is reported separately. The test curve includes the final daily return. Updated demo descriptions and parameters apply to untouched defaults only.
+
+Run `python scripts/evaluate_ddpg.py --verify-repeat` to compare seeds 7, 42 and 99 using the checked-in Yahoo Finance closes. The dataset has no volume, so that input is zero. The report includes sample spread, gross benchmarks and a repeat check on the first seed. The [recorded results](docs/BACKTEST_RESULTS.md#ddpg-sensitivity-check-20-december-2026) cover a single test window.
 
 ### Strategy cards fill from backtests (2026-12-18)
 
@@ -552,7 +567,7 @@ Web and mobile order forms show the API rejection reason. Mobile Features distin
 
 - **`rl_agent` on real prices.** A `HistoricalEnv` replays real daily closes of the strategy's `tickers` (default the first `n_assets` of AAPL, MSFT, GOOGL, AMZN, NVDA, META, JPM, V) instead of simulating them. The agent trains on random windows of the first 80% of days and is evaluated once, without exploration noise, on the last 20%. Observations end at day t and the reward is the t → t+1 return, so there is no lookahead. The benchmark is an equal-weight buy-and-hold of the same stocks. There is no macro data, so those inputs are zeros; PPO is not offered on real prices.
 - **`ml_alpha` on real prices.** The forecaster takes the feed's daily closes for the strategy's `symbol`; same 80/20 split as before.
-- **Live check** (dev server, delayed Yahoo prices, 2022-01-01 to 2025-12-31; one run each, results vary between runs): `rl_agent` on AAPL, MSFT, GOOGL, AMZN evaluated 2025-03-17 onwards, +9.6%, Sharpe 1.14, max drawdown 4.6%. `ml_alpha` on SPY, evaluated from 2025-03-20, +25.9% from a single completed trade, which is close to holding SPY over that window. Momentum on SPY: +28.8%, Sharpe 0.63, 12 round trips. These are single test windows, not evidence of an edge.
+- **Live check** (dev server, delayed Yahoo prices, 2022-01-01 to 2025-12-31; one run each, results depend on seed and feed): `rl_agent` on AAPL, MSFT, GOOGL, AMZN evaluated 2025-03-17 onwards, +9.6%, Sharpe 1.14, max drawdown 4.6%. `ml_alpha` on SPY, evaluated from 2025-03-20, +25.9% from a single completed trade, which is close to holding SPY over that window. Momentum on SPY: +28.8%, Sharpe 0.63, 12 round trips. These are single test windows, not evidence of an edge.
 - **Liquidity risk measured.** The radar's liquidity score is the number of trading days the least liquid holding would take to sell at 10% of its average daily dollar volume (last 20 days); one day or more scores 100. The demo portfolio scores 0.0 (small positions in very liquid stocks). Counterparty risk stays null: a paper portfolio has no counterparty.
 - **Login limit shared across servers.** Failed logins are stored in a `login_failures` table (Alembic migration `008_login_failures.py`) instead of process memory, so the limit holds behind several servers.
 - **Fix: old local databases.** The app builds tables with `create_all`, which never changes an existing table, so a local `alphamind.db` made before Tasks 7–8 kept NOT NULL on strategy and backtest figures (creating a strategy returned 500), lacked `orders.fee`, and still showed the seeded Sharpe of 2.31. At startup, `sync_legacy_schema` (in `db/session.py`) now adds missing nullable columns, relaxes NOT NULL where the model allows null, and clears the seeded figures, for databases without Alembic history only.

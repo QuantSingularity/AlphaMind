@@ -82,6 +82,36 @@ async def _seed_demo_data() -> None:
             await session.execute(select(func.count()).select_from(Position))
         ).scalar_one()
         if count > 0:
+            # Upgrade only untouched defaults, preserving any user edits.
+            for index, (old, new, previous, current) in enumerate(
+                [
+                    (
+                        "Cross-sectional momentum with ML signal filtering",
+                        "Single-symbol momentum using the trailing return and a buy or sell threshold.",
+                        '{"lookback": 12, "rebalance": "monthly", "top_decile": 0.1}',
+                        '{"lookback": 12, "threshold": 0.02}',
+                    ),
+                    (
+                        "Statistical arbitrage using cointegrated pairs",
+                        "Single-symbol mean reversion using a rolling price z-score.",
+                        '{"z_entry": 2.0, "z_exit": 0.5, "half_life": 10}',
+                        '{"lookback": 20, "z_threshold": 1.0}',
+                    ),
+                    (
+                        "DDPG-based adaptive execution agent",
+                        "DDPG allocates across stocks and evaluates the final 20% of dates without exploration.",
+                        '{"actor_lr": 0.0001, "critic_lr": 0.001, "gamma": 0.99}',
+                        '{"actor_lr": 0.0001, "critic_lr": 0.001, "gamma": 0.99, "seed": 42, "episodes": 25, "max_steps": 60}',
+                    ),
+                ],
+                1,
+            ):
+                strategy = await session.get(Strategy, f"strat-{index:03}")
+                if strategy and strategy.description == old:
+                    strategy.description = new
+                if strategy and strategy.parameters_json == previous:
+                    strategy.parameters_json = current
+            await session.commit()
             await _repair_demo_seed(session)
             logger.info("Database already seeded - skipping demo data.")
             return
@@ -188,10 +218,10 @@ async def _seed_demo_data() -> None:
             Strategy(
                 id="strat-001",
                 name="Momentum Alpha",
-                description="Cross-sectional momentum with ML signal filtering",
+                description="Single-symbol momentum using the trailing return and a buy or sell threshold.",
                 strategy_type="momentum",
                 status="active",
-                parameters_json='{"lookback": 12, "rebalance": "monthly", "top_decile": 0.1}',
+                parameters_json='{"lookback": 12, "threshold": 0.02}',
                 # No performance figures: measured only by running a backtest.
                 created_at=now,
                 updated_at=now,
@@ -199,10 +229,10 @@ async def _seed_demo_data() -> None:
             Strategy(
                 id="strat-002",
                 name="Mean Reversion",
-                description="Statistical arbitrage using cointegrated pairs",
+                description="Single-symbol mean reversion using a rolling price z-score.",
                 strategy_type="mean_reversion",
                 status="paused",
-                parameters_json='{"z_entry": 2.0, "z_exit": 0.5, "half_life": 10}',
+                parameters_json='{"lookback": 20, "z_threshold": 1.0}',
                 # No performance figures: measured only by running a backtest.
                 created_at=now,
                 updated_at=now,
@@ -210,10 +240,10 @@ async def _seed_demo_data() -> None:
             Strategy(
                 id="strat-003",
                 name="RL Trading Agent",
-                description="DDPG-based adaptive execution agent",
+                description="DDPG allocates across stocks and evaluates the final 20% of dates without exploration.",
                 strategy_type="rl_agent",
                 status="paused",
-                parameters_json='{"actor_lr": 0.0001, "critic_lr": 0.001, "gamma": 0.99}',
+                parameters_json='{"actor_lr": 0.0001, "critic_lr": 0.001, "gamma": 0.99, "seed": 42, "episodes": 25, "max_steps": 60}',
                 # No performance figures: measured only by running a backtest.
                 created_at=now,
                 updated_at=now,

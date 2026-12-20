@@ -20,6 +20,7 @@ from app.services.portfolio_service import PortfolioService
 from app.services.risk_service import RiskService
 from app.services.strategy_service import StrategyService
 from app.services.trading_service import TradingService
+from app.api.dependencies import get_current_user
 from db.session import get_db
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -45,8 +46,9 @@ async def get_trading_service(
 
 async def get_strategy_service(
     session: AsyncSession = Depends(get_db),
+    user: dict = Depends(get_current_user),
 ) -> StrategyService:
-    return StrategyService(session)
+    return StrategyService(session, owner_id=str(user["id"]))
 
 
 async def get_risk_service(

@@ -172,6 +172,12 @@ class TestModelStrategiesUseFeedPrices:
         response = self._run(sid)
         assert response.status_code == 201, response.text
         body = response.json()
+        assert body["seed"] == 0
+        assert body["episodes"] == 1
+        assert isinstance(body["validationReturn"], float)
+        assert body["testStart"] == body["equityCurve"][0]["date"]
+        assert body["testEnd"] == body["equityCurve"][-1]["date"]
+        assert self._run(sid).json()["equityCurve"] == body["equityCurve"]
         assert body["symbol"] == "AAPL,MSFT"
         assert body["priceSource"] == "synthetic (synthetic)"
         # Evaluated only on the held-out last 20% of the year.
@@ -187,3 +193,28 @@ class TestModelStrategiesUseFeedPrices:
         body = response.json()
         assert body["symbol"] == "MSFT"
         assert body["priceSource"] == "synthetic (synthetic)"
+
+
+def test_compare_spy_uses_common_costs_and_labels():
+    body = {
+        "initialCapital": 100000,
+        "startDate": "2023-01-01",
+        "endDate": "2023-12-31",
+        "commissionBps": 0,
+        "slippageBps": 0,
+    }
+
+    def compare(cost):
+        response = client.post(
+            "/api/v1/backtest/compare", json={**body, "commissionBps": cost}
+        )
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert "synthetic" in result["priceSource"]
+        assert len(result["rows"]) >= 3
+        assert result["rows"] == sorted(result["rows"], key=lambda r: -r["totalReturn"])
+        benchmark = next(r for r in result["rows"] if r["name"] == "Buy and hold SPY")
+        assert benchmark["fills"] == 1
+        return benchmark["totalReturn"]
+
+    assert compare(0) > compare(100)

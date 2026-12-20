@@ -76,7 +76,7 @@
     }
   },
   "notMeasured": {
-    "rl_agent": "runs on real prices in the app, but training is random, so it is not in this reproducible table",
+    "rl_agent": "uses a separate held-out evaluation window and multi-stock benchmark",
     "ml_alpha": "runs on real prices in the app, but training is random, so it is not in this reproducible table"
   }
 }
