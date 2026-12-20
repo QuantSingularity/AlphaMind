@@ -536,6 +536,10 @@ Run `python scripts/evaluate_ddpg.py --verify-repeat` to compare seeds 7, 42 and
 
 The Strategies page now offers a private strategy builder, latest-run labels and a History tab with a return chart and CSV export. The Backtest page compares SPY rules with adjustable trading costs. Signing out clears cached data. A successful paper order refreshes positions, portfolio and risk data.
 
+### Backend container builds (2026-12-20)
+
+Both backend Dockerfiles select a CPU PyTorch wheel by default and exclude local environments, databases and caches from the build context. The CI job uses a dedicated backend layer cache and skips redundant artifact compression. Build time has not been measured.
+
 ### Strategy cards fill from backtests (2026-12-18)
 
 - **Why the cards showed N/A.** The strategy figures are empty until a backtest measures them (the seeded figures were removed in Task 8). But the Backtest page's endpoint, `POST /api/v1/backtest/`, kept results only in a Python list in memory: it never stored the run or updated the strategy, so running a backtest in the app left the cards at N/A, and the results vanished on restart. Only the background endpoint, which the web app does not call, saved to the strategy.

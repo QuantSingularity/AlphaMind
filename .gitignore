@@ -105,6 +105,8 @@ typechain-types/
 
 # Docker
 *.dockerignore
+!code/backend/Dockerfile.dockerignore
+!infrastructure/docker/Dockerfile.backend.dockerignore
 # If you store built images or context tarballs locally:
 # *.tar
 # *.tar.gz
@@ -169,6 +171,9 @@ terraform.rc
 code/backend/alphamind.db
 # Temporary database the backend test suite creates and deletes on each run
 code/backend/test_api.db
+code/backend/*.db-journal
+code/backend/*.db-shm
+code/backend/*.db-wal
 /tmp/
 /temp/
 .sass-cache/
