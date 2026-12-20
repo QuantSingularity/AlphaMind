@@ -6,7 +6,8 @@ export function useOrders() {
   return useQuery<Order[]>({
     queryKey: ["orders"],
     queryFn: () => apiService.getOrders(),
-    refetchInterval: 15000,
+    staleTime: 60_000,
+    refetchInterval: 60_000,
   });
 }
 

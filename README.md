@@ -513,6 +513,10 @@ Found during Tasks 1–8 and not done, because they need a design decision, an o
 
 Changes made on the `shassani` branch, one task at a time, newest first.
 
+### Paper order feedback and refresh rates (2026-12-20)
+
+Web and mobile order forms show the API rejection reason. Mobile Features distinguishes working tools from research and disconnected feeds. Portfolio, positions, quotes and orders refresh once a minute, performance and provider status every five minutes. Manual refresh and mutation invalidation remain available.
+
 ### Strategy cards fill from backtests (2026-12-18)
 
 - **Why the cards showed N/A.** The strategy figures are empty until a backtest measures them (the seeded figures were removed in Task 8). But the Backtest page's endpoint, `POST /api/v1/backtest/`, kept results only in a Python list in memory: it never stored the run or updated the strategy, so running a backtest in the app left the cards at N/A, and the results vanished on restart. Only the background endpoint, which the web app does not call, saved to the strategy.

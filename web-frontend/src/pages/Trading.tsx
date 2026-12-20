@@ -43,6 +43,7 @@ export const Trading: React.FC = () => {
   const needsPrice = orderType !== "MARKET";
 
   const submit = () => {
+    createOrder.reset();
     setFormError(null);
     const qty = Number(quantity);
     if (!ticker.trim()) return setFormError("Enter a ticker.");
@@ -171,8 +172,8 @@ export const Trading: React.FC = () => {
 
               {formError && <p className="text-sm text-neg">{formError}</p>}
               {createOrder.isError && (
-                <p className="text-sm text-neg">
-                  The order could not be submitted. Check the API connection.
+                <p role="alert" className="text-sm text-neg">
+                  {createOrder.error.message || "The order could not be submitted."}
                 </p>
               )}
 

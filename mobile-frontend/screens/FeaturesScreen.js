@@ -11,10 +11,10 @@ const features = [
     description:
       "Research modules for satellite imagery, SEC filings and sentiment. No live data feed is connected yet.",
     items: [
-      "Satellite imagery processing",
-      "SEC filing parsers",
-      "Earnings call NLP sentiment analysis",
-      "Social media sentiment tracking",
+      ["Satellite imagery processing", "Not connected"],
+      ["SEC filing parsers", "Not connected"],
+      ["Earnings call NLP sentiment analysis", "Not connected"],
+      ["Social media sentiment tracking", "Not connected"],
     ],
   },
   {
@@ -26,10 +26,10 @@ const features = [
     description:
       "Machine-learning models and quantitative techniques for strategy research, with backtests on real daily prices.",
     items: [
-      "Machine learning factor models",
-      "Regime switching detection",
-      "Exotic derivatives pricing",
-      "Advanced portfolio optimization",
+      ["Machine learning factor models", "Research module"],
+      ["Regime switching detection", "Research module"],
+      ["Exotic derivatives pricing", "Not connected"],
+      ["Advanced portfolio optimization", "Research module"],
     ],
   },
   {
@@ -41,10 +41,10 @@ const features = [
     description:
       "A simulated trading desk at delayed market prices. No broker is connected.",
     items: [
-      "MARKET, LIMIT and STOP paper orders",
-      "Hawkes liquidity research module",
-      "Fills move cash and positions",
-      "TWAP / VWAP research modules",
+      ["MARKET, LIMIT and STOP paper orders", "Working"],
+      ["Hawkes liquidity research module", "Research module"],
+      ["Fills move cash and positions", "Working"],
+      ["TWAP / VWAP research modules", "Research module"],
     ],
   },
   {
@@ -55,10 +55,10 @@ const features = [
     tagColor: "#D97706",
     description: "Risk measured from a year of daily closes of your holdings.",
     items: [
-      "Bayesian VaR research module",
-      "Historical VaR and CVaR",
-      "Extreme scenario stress testing",
-      "Sharpe, Sortino, drawdown and beta",
+      ["Bayesian VaR research module", "Research module"],
+      ["Historical VaR and CVaR", "Working"],
+      ["Extreme scenario stress testing", "Working"],
+      ["Sharpe, Sortino, drawdown and beta", "Working"],
     ],
   },
   {
@@ -68,12 +68,12 @@ const features = [
     tag: "Intelligence",
     tagColor: "#7C3AED",
     description:
-      "Research implementations you can train and evaluate inside backtests.",
+      "Backtests use a transformer or DDPG. Other models are research only.",
     items: [
-      "Transformer return forecaster",
-      "Reinforcement Learning optimization",
-      "Generative market simulation",
-      "Attention-based time series analysis",
+      ["Transformer return forecaster", "Working"],
+      ["Reinforcement Learning optimization", "Working"],
+      ["Generative market simulation", "Research module"],
+      ["Attention-based time series analysis", "Research module"],
     ],
   },
   {
@@ -83,12 +83,12 @@ const features = [
     tag: "Optimization",
     tagColor: "#059669",
     description:
-      "Build and rebalance diversified portfolios using modern portfolio theory and constraints.",
+      "Track paper holdings and cash. Automated portfolio construction is unavailable.",
     items: [
-      "Mean-variance optimization",
-      "Factor exposure management",
-      "Constraint-based rebalancing",
-      "Correlation-aware allocation",
+      ["Mean-variance optimization", "Research module"],
+      ["Factor exposure management", "Not connected"],
+      ["Constraint-based rebalancing", "Not connected"],
+      ["Correlation-aware allocation", "Not connected"],
     ],
   },
 ];
@@ -196,6 +196,7 @@ export default function FeaturesScreen() {
       marginBottom: 6,
     },
     itemCheck: {
+      width: "37%",
       fontSize: 13,
       color: theme.colors.primary,
       marginRight: 8,
@@ -247,9 +248,9 @@ export default function FeaturesScreen() {
 
             <View style={styles.divider} />
 
-            {feature.items.map((item) => (
+            {feature.items.map(([item, status]) => (
               <View key={item} style={styles.itemRow}>
-                <Text style={styles.itemCheck}>✓</Text>
+                <Text style={styles.itemCheck}>{status}</Text>
                 <Text style={styles.itemText}>{item}</Text>
               </View>
             ))}

@@ -150,3 +150,19 @@ def test_closing_a_position_credits_cash(real_auth):
     after = client.get("/api/v1/portfolio/", headers=alice).json()
     assert after["cash"] == round(before + 5 * pos["currentPrice"], 2)
     assert after["allocation"] == []
+
+
+def test_demo_rejected_order_includes_reason(real_auth):
+    token = client.post("/api/auth/demo").json()["token"]
+    response = client.post(
+        "/api/v1/trading/orders",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "ticker": "MSFT",
+            "side": "SELL",
+            "quantity": 999999,
+            "orderType": "MARKET",
+        },
+    )
+    assert response.status_code == 400
+    assert "share" in response.json()["detail"].lower()

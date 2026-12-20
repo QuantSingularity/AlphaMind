@@ -5,8 +5,8 @@ export const usePortfolioPerformance = (timeframe = "1M") => {
   return useQuery({
     queryKey: ["portfolio-performance", timeframe],
     queryFn: () => apiService.getPortfolioPerformance(timeframe),
-    staleTime: 30_000,
-    refetchInterval: 60_000,
+    staleTime: 60_000,
+    refetchInterval: 300_000,
   });
 };
 
@@ -14,7 +14,7 @@ export const useRiskMetrics = (portfolioId?: string) => {
   return useQuery({
     queryKey: ["risk-metrics", portfolioId],
     queryFn: () => apiService.getRiskMetrics(portfolioId),
-    staleTime: 30_000,
+    staleTime: 60_000,
   });
 };
 
