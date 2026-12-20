@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
   useCallback,
@@ -54,6 +55,7 @@ function clearSession() {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const cache = useQueryClient();
   const [user, setUser] = useState<User | null>(null);
   const [isInitializing, setIsInitializing] = useState(true);
 
@@ -137,10 +139,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // The API rejected the stored token: drop back to signed out.
   useEffect(() => {
-    const onExpired = () => setUser(null);
+    const onExpired = () => {
+      cache.clear();
+      setUser(null);
+    };
     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
-  }, []);
+  }, [cache]);
 
   const logout = useCallback(async () => {
     try {
@@ -149,9 +154,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Logout should always succeed locally even if the API call fails.
     } finally {
       clearSession();
+      cache.clear();
       setUser(null);
     }
-  }, []);
+  }, [cache]);
 
   const value = useMemo(
     () => ({

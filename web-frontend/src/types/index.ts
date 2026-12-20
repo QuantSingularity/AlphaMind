@@ -1,11 +1,34 @@
 // Core types for AlphaMind application
 
+export interface RunSummary {
+  id: string;
+  startDate: string;
+  endDate: string;
+  completedAt?: string | null;
+  initialCapital: number;
+  totalReturn: number;
+  sharpeRatio: number | null;
+  maxDrawdown: number;
+  totalTrades: number | null;
+  seed?: number | null;
+  episodes?: number | null;
+  maxSteps?: number | null;
+  validationReturn?: number | null;
+  testStart?: string | null;
+  testEnd?: string | null;
+  symbol?: string | null;
+  priceSource?: string | null;
+  status?: string;
+}
+
 export interface Strategy {
+  private?: boolean;
+  latestRun?: RunSummary | null;
   id: string;
   name: string;
   description: string;
   /** Strategy types the backend runs (see FEED_STRATEGIES). */
-  type: "momentum" | "mean_reversion" | "ml_alpha" | "rl_agent";
+  type: "momentum" | "trend" | "mean_reversion" | "ml_alpha" | "rl_agent";
   status: "active" | "paused" | "inactive" | "backtesting";
   performance: StrategyPerformance;
   parameters: StrategyParameters;
@@ -138,7 +161,7 @@ export interface RiskMetrics {
   volatility: number | null;
 }
 
-export interface BacktestResult {
+export interface BacktestResult extends RunSummary {
   id: string;
   strategyId: string;
   startDate: string;

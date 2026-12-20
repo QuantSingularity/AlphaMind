@@ -16,7 +16,19 @@ export function useCreateOrder() {
   return useMutation({
     mutationFn: (order: Partial<Order>) => apiService.createOrder(order),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["orders"] });
+      for (const key of [
+        "orders",
+        "portfolio",
+        "positions",
+        "position",
+        "portfolio-performance",
+        "risk-metrics",
+        "risk-radar",
+        "stress-scenarios",
+        "correlation-matrix",
+      ]) {
+        queryClient.invalidateQueries({ queryKey: [key] });
+      }
     },
   });
 }

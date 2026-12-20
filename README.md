@@ -532,6 +532,10 @@ The feed runner uses a chronological 70/10/20 split. Volume normalization uses t
 
 Run `python scripts/evaluate_ddpg.py --verify-repeat` to compare seeds 7, 42 and 99 using the checked-in Yahoo Finance closes. The dataset has no volume, so that input is zero. The report includes sample spread, gross benchmarks and a repeat check on the first seed. The [recorded results](docs/BACKTEST_RESULTS.md#ddpg-sensitivity-check-20-december-2026) cover a single test window.
 
+### Web research tools and account changes (2026-12-20)
+
+The Strategies page now offers a private strategy builder, latest-run labels and a History tab with a return chart and CSV export. The Backtest page compares SPY rules with adjustable trading costs. Signing out clears cached data. A successful paper order refreshes positions, portfolio and risk data.
+
 ### Strategy cards fill from backtests (2026-12-18)
 
 - **Why the cards showed N/A.** The strategy figures are empty until a backtest measures them (the seeded figures were removed in Task 8). But the Backtest page's endpoint, `POST /api/v1/backtest/`, kept results only in a Python list in memory: it never stored the run or updated the strategy, so running a backtest in the app left the cards at N/A, and the results vanished on restart. Only the background endpoint, which the web app does not call, saved to the strategy.
