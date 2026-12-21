@@ -1,3 +1,8 @@
+import {
+  RunHistory,
+  RunLabel,
+  StrategyBuilder,
+} from "../components/StrategyLab";
 import type React from "react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -61,9 +66,9 @@ const StrategyDetail: React.FC<{
   strategy: Strategy;
   onClose: () => void;
 }> = ({ strategy, onClose }) => {
-  const [detailTab, setDetailTab] = useState<"equity" | "rolling" | "params">(
-    "equity",
-  );
+  const [detailTab, setDetailTab] = useState<
+    "equity" | "rolling" | "params" | "history"
+  >("equity");
   const [paramEdits, setParamEdits] = useState<Record<string, string>>({});
   const updateStrategy = useUpdateStrategy();
   const hasEdits = Object.keys(paramEdits).length > 0;
@@ -133,8 +138,8 @@ const StrategyDetail: React.FC<{
           </button>
         </div>
         <div className="border-b border-line px-6">
-          <nav className="flex space-x-6">
-            {(["equity", "rolling", "params"] as const).map((t) => (
+          <nav className="flex gap-4 overflow-x-auto whitespace-nowrap">
+            {(["equity", "rolling", "params", "history"] as const).map((t) => (
               <button
                 key={t}
                 onClick={() => setDetailTab(t)}
@@ -144,12 +149,15 @@ const StrategyDetail: React.FC<{
                   ? "Equity Curve"
                   : t === "rolling"
                     ? "Rolling Metrics"
-                    : "Parameters"}
+                    : t === "history"
+                      ? "History"
+                      : "Parameters"}
               </button>
             ))}
           </nav>
         </div>
         <div className="p-6">
+          {detailTab === "history" && <RunHistory id={strategy.id} />}
           {detailTab === "equity" && (
             <div>
               <div className="grid grid-cols-4 gap-3 mb-6">
@@ -343,7 +351,8 @@ const StrategyDetail: React.FC<{
                 </button>
                 {updateStrategy.isError && (
                   <span className="self-center text-xs text-neg">
-                    Could not save the parameters.
+                    {updateStrategy.error.message ||
+                      "Could not save the parameters."}
                   </span>
                 )}
                 {updateStrategy.isSuccess && !hasEdits && (
@@ -428,6 +437,7 @@ export const Strategies: React.FC = () => {
         </div>
       </div>
 
+      <StrategyBuilder />
       {view === "table" ? (
         <div className="am-card overflow-hidden">
           <div className="overflow-x-auto">
@@ -559,7 +569,10 @@ const StrategyCard: React.FC<{
             {strategy.status}
           </span>
         </div>
-        <p className="text-xs text-ink-muted mb-4">{strategy.description}</p>
+        <p className="text-xs text-ink-muted mb-4">
+          {strategy.description} · {strategy.private ? "Private" : "Shared"}
+        </p>
+        {strategy.latestRun && <RunLabel run={strategy.latestRun} />}
 
         {/* Mini equity curve - live from API */}
         <div className="h-24 mb-4">

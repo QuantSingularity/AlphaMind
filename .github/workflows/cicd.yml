@@ -125,14 +125,14 @@ jobs:
           push: false
           load: true
           tags: alphamind/backend:ci-${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=backend-image
+          cache-to: type=gha,mode=max,scope=backend-image
 
       - name: Export backend image
         shell: bash
         run: |
           set -euo pipefail
-          docker save "alphamind/backend:ci-${{ github.sha }}" | gzip > backend-image.tar.gz
+          docker save "alphamind/backend:ci-${{ github.sha }}" | gzip -1 > backend-image.tar.gz
           ls -lh backend-image.tar.gz
 
       - name: Upload backend image artifact
@@ -141,6 +141,7 @@ jobs:
         with:
           name: backend-image
           path: backend-image.tar.gz
+          compression-level: 0
           retention-days: 7
 
   # ============================================================

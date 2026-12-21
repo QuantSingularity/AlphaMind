@@ -150,3 +150,63 @@ def test_closing_a_position_credits_cash(real_auth):
     after = client.get("/api/v1/portfolio/", headers=alice).json()
     assert after["cash"] == round(before + 5 * pos["currentPrice"], 2)
     assert after["allocation"] == []
+
+
+def test_demo_rejected_order_includes_reason(real_auth):
+    token = client.post("/api/auth/demo").json()["token"]
+    response = client.post(
+        "/api/v1/trading/orders",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "ticker": "MSFT",
+            "side": "SELL",
+            "quantity": 999999,
+            "orderType": "MARKET",
+        },
+    )
+    assert response.status_code == 400
+    assert "share" in response.json()["detail"].lower()
+
+
+def test_private_strategy_and_run_history(real_auth):
+    alice, bob = sign_up(), sign_up()
+    base = "/api/v1/strategies/"
+    payload = {
+        "name": uuid.uuid4().hex,
+        "description": "Trend",
+        "type": "trend",
+        "parameters": {"lookback": 0},
+    }
+    assert client.post(base, json=payload, headers=alice).status_code == 422
+    payload["parameters"]["lookback"] = 20
+    saved = client.post(base, json=payload, headers=alice)
+    assert saved.status_code == 201
+    sid = saved.json()["id"]
+    assert client.get(base + sid, headers=bob).status_code == 404
+    assert (
+        client.patch(base + sid, json={"name": "other"}, headers=bob).status_code == 404
+    )
+    assert client.delete(base + sid, headers=bob).status_code == 404
+    assert sid not in {s["id"] for s in client.get(base, headers=bob).json()}
+    path = "/api/v1/backtest/"
+    run = client.post(
+        path,
+        headers=alice,
+        json={
+            "strategyId": sid,
+            "startDate": "2023-01-01",
+            "endDate": "2023-12-31",
+            "initialCapital": 10000,
+        },
+    )
+    assert run.status_code == 201, run.text
+    result = run.json()
+    assert result["completedAt"]
+    assert client.get(path + sid, headers=alice).json() == [result]
+    assert client.get(path + sid, headers=bob).json() == []
+    assert (
+        client.get(base + "backtests/" + result["id"], headers=bob).status_code == 404
+    )
+    card = client.get(base + sid, headers=alice).json()
+    assert card["latestRun"]["priceSource"] == result["priceSource"]
+    assert card["latestRun"]["initialCapital"] == 10000

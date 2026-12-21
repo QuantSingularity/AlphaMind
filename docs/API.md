@@ -105,6 +105,12 @@ GET /api/v1/strategies/{id}/equity-curve
 
 The curve of the strategy's latest completed backtest (stored with the run since migration 009); empty, with `basis` "Not yet measured…", until one has run. `POST /api/v1/backtest/` now stores its run like `POST /api/v1/strategies/backtest` does, so the strategy's figures and curve update after either.
 
+### Ownership and history
+
+Create a strategy with `POST /api/v1/strategies/` using `name`, `description`, `type` and `parameters`. For example, a `trend` strategy accepts `{"symbol":"SPY","lookback":20}`. Strategy names must be globally unique. New strategies are private to the account, including their runs. Legacy strategies remain shared. The demo login is a shared account.
+
+Strategy responses include `private` and `latestRun`. Use `GET /api/v1/strategies/{id}/backtests` for summaries and `GET /api/v1/backtest/{id}` for completed detailed runs saved since migration 010. Historical summaries may lack source and seed information.
+
 ## Risk - `/api/v1/risk`
 
 ```text
@@ -158,17 +164,11 @@ POST /api/v1/backtest/
   }
 ```
 
-The result fields are flat (not nested under a `metrics` object). This genuinely
-executes the strategy via `app/services/backtest_runner.py`: `rl_agent` and
-`ml_alpha` strategies train and evaluate a real `ai_models` agent/forecaster,
-while `momentum` and `mean_reversion` run rule-based logic - all against a
-synthetic (seeded, reproducible) price series. Because training happens
-synchronously in the request, an `rl_agent`/`ml_alpha` backtest can take a
-few seconds; see `POST /api/v1/strategies/backtest` below for a fire-and-forget
-alternative.
+The response includes `symbol`, `priceSource` and `completedAt`. All five types use feed data with an explicitly labelled synthetic fallback. DDPG runs also report `seed`, `episodes`, `maxSteps`, `validationReturn`, `testStart` and `testEnd`. The test curve covers the final 20% of dates. Training uses the first 70% and validation uses the intervening 10%. The request waits for training to finish.
 
-Returns 404 if `strategyId` doesn't exist, 422 if the strategy's `type` isn't
-one of `momentum` / `mean_reversion` / `ml_alpha` / `rl_agent`.
+### SPY comparison
+
+`POST /api/v1/backtest/compare` accepts `startDate`, `endDate`, positive `initialCapital` and optional `commissionBps` and `slippageBps` (defaults 10 and 1, each 0–200). A basis point is 0.01%. The response ranks up to 30 visible SPY rules alongside buy-and-hold by total return on one daily price series. Orders use the previous close for signals. No strategy card is updated. The result includes the actual window, source, costs, fill counts and completed round trips. Model strategies are excluded because they use different evaluation windows.
 
 ### Alternative: async backtest via the strategies router
 

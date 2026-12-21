@@ -28,6 +28,7 @@ class ReplayBuffer:
     """
 
     def __init__(self, capacity: int = 100_000) -> None:
+        self.rng = random.Random()
         self.buffer: deque = deque(maxlen=capacity)
 
     def add(
@@ -52,7 +53,7 @@ class ReplayBuffer:
         Returns five tensors: states, actions, rewards, next_states, dones.
         If fewer than *batch_size* transitions are stored, all are returned.
         """
-        experiences = random.sample(self.buffer, k=min(batch_size, len(self.buffer)))
+        experiences = self.rng.sample(self.buffer, k=min(batch_size, len(self.buffer)))
         to_flat = self._flatten
         states = torch.FloatTensor([to_flat(e.state) for e in experiences])
         actions = torch.FloatTensor([e.action for e in experiences])
@@ -93,6 +94,7 @@ class OUNoise:
         theta: float = 0.15,
         sigma: float = 0.20,
     ) -> None:
+        self.rng = np.random.default_rng()
         self.mu = mu * np.ones(size)
         self.theta = theta
         self.sigma = sigma
@@ -106,9 +108,9 @@ class OUNoise:
 
     def sample(self) -> np.ndarray:
         """Sample a single noise vector."""
-        dx = self.theta * (self.mu - self.state) + self.sigma * np.random.randn(
-            self.size
-        )
+        dx = self.theta * (
+            self.mu - self.state
+        ) + self.sigma * self.rng.standard_normal(self.size)
         self.state = self.state + dx
         return self.state.copy()
 

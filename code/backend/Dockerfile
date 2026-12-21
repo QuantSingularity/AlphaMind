@@ -18,8 +18,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Copy and install Python dependencies first (layer-cache friendly)
 COPY backend/requirements.txt .
-RUN pip install --upgrade pip && \
-    pip install --no-cache-dir --prefix=/install -r requirements.txt
+# Resolve only torch from its CPU index. Keep all other dependencies on PyPI.
+# Set TORCH_INDEX_URL to the desired PyTorch wheel index for GPU deployments.
+ARG TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip download --only-binary=:all: --no-deps --no-cache-dir \
+        --index-url "$TORCH_INDEX_URL" -d /wheels "$(grep '^torch[<>=]' requirements.txt)" && \
+    pip install --no-cache-dir --prefix=/install /wheels/torch-*.whl -r requirements.txt && \
+    rm -rf /wheels
 
 # ── Runtime stage ─────────────────────────────────────────────────────────────
 FROM python:3.11-slim AS runtime

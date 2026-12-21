@@ -1,5 +1,7 @@
 """Trading strategies router - full CRUD + activate/deactivate + backtests."""
 
+import re
+from sqlalchemy.exc import IntegrityError
 from typing import Any, Dict, List, Optional
 
 from app.services import StrategyService, get_strategy_service
@@ -15,8 +17,53 @@ router = APIRouter()
 # ---------------------------------------------------------------------------
 
 
+def validate_params(params):
+    limits = {
+        "seed": (0, 2**32 - 1),
+        "lookback": (2, 1000),
+        "episodes": (1, 500),
+        "max_steps": (1, 500),
+        "n_assets": (1, 8),
+        "epochs": (1, 100),
+        "input_seq_length": (1, 512),
+        "d_model": (1, 512),
+        "dff": (1, 2048),
+        "num_layers": (1, 12),
+    }
+    for key, (low, high) in limits.items():
+        if key in params and (
+            type(params[key]) is not int or not low <= params[key] <= high
+        ):
+            raise HTTPException(422, f"{key} must be an integer from {low} to {high}")
+    if params.get("episodes", 10) * params.get("max_steps", 60) > 30000:
+        raise HTTPException(422, "Training is limited to 30,000 steps")
+    for key, high in {
+        "threshold": 1,
+        "z_threshold": 20,
+        "gamma": 1,
+        "actor_lr": 1,
+        "critic_lr": 1,
+        "transaction_cost": 1,
+    }.items():
+        if key in params and (
+            type(params[key]) not in (int, float) or not 0 <= params[key] <= high
+        ):
+            raise HTTPException(422, f"{key} must be between zero and {high}")
+    symbols = params.get("tickers", [params.get("symbol", "SPY")])
+    if (
+        not isinstance(symbols, list)
+        or not 1 <= len(symbols) <= 8
+        or not all(
+            isinstance(t, str) and re.fullmatch(r"[a-zA-Z0-9.^=-]{1,15}", t)
+            for t in symbols
+        )
+        or len({t.upper() for t in symbols}) != len(symbols)
+    ):
+        raise HTTPException(422, "Provide one to eight distinct ticker symbols")
+
+
 class StrategyCreate(BaseModel):
-    name: str
+    name: str = Field(min_length=1, max_length=128)
     description: str
     type: str
     parameters: Optional[Dict[str, Any]] = Field(default_factory=dict)
@@ -32,7 +79,7 @@ class BacktestRequest(BaseModel):
     strategyId: str
     startDate: str
     endDate: str
-    initialCapital: float
+    initialCapital: float = Field(gt=0, allow_inf_nan=False)
 
 
 # ---------------------------------------------------------------------------
@@ -54,12 +101,18 @@ async def create_strategy(
     svc: StrategyService = Depends(get_strategy_service),
 ) -> Dict[str, Any]:
     """Create a new trading strategy."""
-    return await svc.create_strategy(
-        name=payload.name,
-        description=payload.description,
-        strategy_type=payload.type,
-        parameters=payload.parameters,
-    )
+    if not payload.name.strip():
+        raise HTTPException(422, "Enter a strategy name")
+    validate_params(payload.parameters or {})
+    try:
+        return await svc.create_strategy(
+            name=payload.name,
+            description=payload.description,
+            strategy_type=payload.type,
+            parameters=payload.parameters,
+        )
+    except IntegrityError as exc:
+        raise HTTPException(409, "Choose another strategy name") from exc
 
 
 @router.post("/backtest", status_code=202)
@@ -135,7 +188,11 @@ async def update_strategy(
     updates = payload.model_dump(exclude_none=True)
     if not updates:
         raise HTTPException(status_code=422, detail="No fields to update")
-    result = await svc.update_strategy(strategy_id, **updates)
+    validate_params(updates.get("parameters", {}))
+    try:
+        result = await svc.update_strategy(strategy_id, **updates)
+    except IntegrityError as exc:
+        raise HTTPException(409, "Choose another strategy name") from exc
     if result is None:
         raise HTTPException(status_code=404, detail="Strategy not found")
     return result

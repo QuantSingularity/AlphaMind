@@ -1,3 +1,5 @@
+import { Comparison } from "../components/Comparison";
+import { RunLabel } from "../components/StrategyLab";
 import type React from "react";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -58,13 +60,16 @@ export const Backtest: React.FC = () => {
 
   const handleRun = async () => {
     if (!config.strategyId) return;
-    const res = await runBacktest.mutateAsync({
-      strategyId: config.strategyId,
-      startDate: config.startDate,
-      endDate: config.endDate,
-      initialCapital: config.initialCapital,
-    });
-    setResult(res);
+    setResult(null);
+    runBacktest.mutate(
+      {
+        strategyId: config.strategyId,
+        startDate: config.startDate,
+        endDate: config.endDate,
+        initialCapital: config.initialCapital,
+      },
+      { onSuccess: setResult },
+    );
   };
 
   const equityCurve = result?.equityCurve ?? [];
@@ -164,8 +169,8 @@ export const Backtest: React.FC = () => {
           </div>
         </div>
         <p className="mt-3 text-xs text-ink-faint">
-          Costs are fixed in the engine: 0.1% commission and 1 bp slippage on
-          every fill.
+          Single-symbol runs use 0.1% commission and 1 bp slippage per fill.
+          DDPG uses turnover costs.
         </p>
         <div className="mt-4 flex items-center space-x-3">
           <button
@@ -188,15 +193,20 @@ export const Backtest: React.FC = () => {
         </div>
         {runBacktest.isError && (
           <p className="mt-2 text-xs text-neg">
-            Backtest failed. Check that the backend is running and a strategy is
-            selected.
+            {runBacktest.error.message || "Backtest failed."}
           </p>
         )}
       </div>
 
+      <Comparison
+        startDate={config.startDate}
+        endDate={config.endDate}
+        initialCapital={config.initialCapital}
+      />
       {/* Results */}
       {result && (
         <div className="space-y-6">
+          <RunLabel run={result} />
           {/* Summary metrics */}
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-6">
             {[

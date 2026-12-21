@@ -15,6 +15,7 @@ import type {
   ResearchPaper,
   RiskMetrics,
   Strategy,
+  RunSummary,
   User,
 } from "../types";
 
@@ -283,13 +284,48 @@ class ApiService {
     endDate: string,
     initialCapital: number,
   ): Promise<BacktestResult> {
-    const response = await this.api.post<BacktestResult>("/api/v1/backtest/", {
-      strategyId,
-      startDate,
-      endDate,
-      initialCapital,
-    });
+    const response = await this.api.post<BacktestResult>(
+      "/api/v1/backtest/",
+      {
+        strategyId,
+        startDate,
+        endDate,
+        initialCapital,
+      },
+      { timeout: 600000 },
+    );
     return response.data;
+  }
+
+  async compareSpy(body: {
+    startDate: string;
+    endDate: string;
+    initialCapital: number;
+    commissionBps: number;
+    slippageBps: number;
+  }) {
+    type Row = Pick<
+      RunSummary,
+      "totalReturn" | "maxDrawdown" | "sharpeRatio" | "totalTrades"
+    > & { name: string; fills: number };
+    return (
+      await this.api.post<
+        typeof body & {
+          rows: Row[];
+          symbol: string;
+          completedAt: string;
+          priceSource: string;
+        }
+      >("/api/v1/backtest/compare", body, { timeout: 120000 })
+    ).data;
+  }
+
+  async getRunHistory(id: string): Promise<RunSummary[]> {
+    return (
+      await this.api.get<RunSummary[]>(
+        "/api/v1/strategies/" + encodeURIComponent(id) + "/backtests",
+      )
+    ).data;
   }
 
   async getBacktestResults(strategyId: string): Promise<BacktestResult[]> {

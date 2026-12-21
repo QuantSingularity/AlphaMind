@@ -21,6 +21,9 @@ export const useRunBacktest = () => {
       queryClient.invalidateQueries({
         queryKey: ["backtest-results", result.strategyId],
       });
+      queryClient.invalidateQueries({
+        queryKey: ["run-history", result.strategyId],
+      });
       // The run is stored on the strategy: refresh its card and curve.
       queryClient.invalidateQueries({ queryKey: ["strategies"] });
       queryClient.invalidateQueries({

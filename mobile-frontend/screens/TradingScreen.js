@@ -80,8 +80,8 @@ export default function TradingScreen() {
       setQuantity("");
       setPrice("");
       await loadOrders();
-    } catch {
-      setError("The order could not be submitted. Check the API connection.");
+    } catch (err) {
+      setError(err?.message || "The order could not be submitted.");
     } finally {
       setSubmitting(false);
     }

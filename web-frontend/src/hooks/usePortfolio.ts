@@ -5,8 +5,8 @@ export const usePortfolio = () => {
   return useQuery({
     queryKey: ["portfolio"],
     queryFn: () => apiService.getPortfolio(),
-    staleTime: 5000, // 5 seconds
-    refetchInterval: 10000, // Refetch every 10 seconds
+    staleTime: 60_000,
+    refetchInterval: 60_000,
   });
 };
 
@@ -14,8 +14,8 @@ export const usePositions = () => {
   return useQuery({
     queryKey: ["positions"],
     queryFn: () => apiService.getPositions(),
-    staleTime: 5000,
-    refetchInterval: 10000,
+    staleTime: 60_000,
+    refetchInterval: 60_000,
   });
 };
 
