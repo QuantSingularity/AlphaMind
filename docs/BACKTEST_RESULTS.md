@@ -87,10 +87,10 @@ Run `python scripts/evaluate_ddpg.py --verify-repeat` from the repository root w
 Training used the first 70% of dates, validation the next 10% and testing the final 20% (31 December 2024 through 31 December 2025). Each CPU run used 25 episodes of 60 steps and $100,000 of simulated starting capital. Repeating seed 7 produced identical statistics and daily curves in this environment.
 
 | Seed | Validation return | Test return | Test Sharpe | Maximum drawdown |
-| ---: | ---: | ---: | ---: | ---: |
-| 7 | −10.32% | −11.61% | −0.51 | 28.99% |
-| 42 | +1.33% | +20.06% | 0.83 | 25.61% |
-| 99 | −2.15% | −0.45% | 0.07 | 15.85% |
+| ---: | ----------------: | ----------: | ----------: | ---------------: |
+|    7 |           −10.32% |     −11.61% |       −0.51 |           28.99% |
+|   42 |            +1.33% |     +20.06% |        0.83 |           25.61% |
+|   99 |            −2.15% |      −0.45% |        0.07 |           15.85% |
 
 The mean test return was **+2.67%** with a sample standard deviation of **16.07 percentage points**. On the same dates, gross buy-and-hold returned +17.72% for SPY and +26.95% for the equal-weight stock basket. The model includes a turnover penalty of 0.1% per unit of absolute weight change. The two references exclude costs. DDPG rebalances weights continuously, so completed round trips are unavailable.
 

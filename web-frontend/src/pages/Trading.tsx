@@ -173,7 +173,8 @@ export const Trading: React.FC = () => {
               {formError && <p className="text-sm text-neg">{formError}</p>}
               {createOrder.isError && (
                 <p role="alert" className="text-sm text-neg">
-                  {createOrder.error.message || "The order could not be submitted."}
+                  {createOrder.error.message ||
+                    "The order could not be submitted."}
                 </p>
               )}
 
