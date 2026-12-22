@@ -2,6 +2,7 @@ import authReducer, {
   clearError,
   loginUser,
   logoutUser,
+  sessionExpired,
   setUser,
 } from "../../store/slices/authSlice";
 
@@ -110,5 +111,18 @@ describe("authSlice", () => {
     expect(nextState.user).toBeNull();
     expect(nextState.isAuthenticated).toBe(false);
     expect(nextState.loading).toBe(false);
+  });
+
+  it("signs out when the API rejects the stored session", () => {
+    const state = authReducer(
+      {
+        ...initialState,
+        isAuthenticated: true,
+        user: { id: 1 },
+        loading: true,
+      },
+      sessionExpired(),
+    );
+    expect(state).toEqual(initialState);
   });
 });

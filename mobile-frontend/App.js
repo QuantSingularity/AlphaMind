@@ -4,7 +4,7 @@ import {
   NavigationContainer,
 } from "@react-navigation/native";
 import { StatusBar } from "expo-status-bar";
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useColorScheme } from "react-native";
 import { Provider as PaperProvider } from "react-native-paper";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -16,21 +16,54 @@ import {
 import LoadingSpinner from "./components/LoadingSpinner";
 import { darkTheme, lightTheme } from "./constants/theme";
 import AppNavigator from "./navigation/AppNavigator";
-import AuthNavigator from "./navigation/AuthNavigator";
+import { navigationRef } from "./navigation/navigationRef";
 import store from "./store";
-import { checkAuth } from "./store/slices/authSlice";
+import { onSessionExpired } from "./services/sessionEvents";
+import { checkAuth, sessionExpired } from "./store/slices/authSlice";
 import { loadSavedSettings } from "./store/slices/settingsSlice";
 
 function AppContent() {
   const dispatch = useDispatch();
-  const { isAuthenticated, loading } = useSelector((state) => state.auth);
+  const isAuthenticated = useSelector((state) => state.auth.isAuthenticated);
   const { theme: themePreference } = useSelector((state) => state.settings);
   const systemColorScheme = useColorScheme();
 
+  // `ready` flips once the saved session and settings have been read. It is
+  // separate from auth.loading on purpose: signing in or out also sets
+  // auth.loading, and swapping the whole navigator for a spinner at that point
+  // would throw away the screen the user is on.
+  const [ready, setReady] = useState(false);
+  const previousAuth = useRef(null);
+
   useEffect(() => {
-    dispatch(checkAuth());
     dispatch(loadSavedSettings());
+    dispatch(checkAuth()).finally(() => setReady(true));
   }, [dispatch]);
+
+  // The API rejected the stored token: sign out (the effect below then
+  // returns to Home), like the web app.
+  useEffect(
+    () => onSessionExpired(() => dispatch(sessionExpired())),
+    [dispatch],
+  );
+
+  // The app always starts on Home. After that, signing in lands on the
+  // dashboard and signing out returns to Home.
+  useEffect(() => {
+    if (!ready) return;
+    if (previousAuth.current === null) {
+      previousAuth.current = isAuthenticated;
+      return;
+    }
+    if (previousAuth.current === isAuthenticated) return;
+    previousAuth.current = isAuthenticated;
+    if (navigationRef.isReady()) {
+      navigationRef.resetRoot({
+        index: 0,
+        routes: [{ name: isAuthenticated ? "Tabs" : "Home" }],
+      });
+    }
+  }, [isAuthenticated, ready]);
 
   const effectiveTheme =
     themePreference === "system"
@@ -55,7 +88,7 @@ function AppContent() {
     },
   };
 
-  if (loading) {
+  if (!ready) {
     return (
       <PaperProvider theme={theme}>
         <LoadingSpinner message="Loading AlphaMind..." />
@@ -66,8 +99,8 @@ function AppContent() {
   return (
     <PaperProvider theme={theme}>
       <StatusBar style={effectiveTheme === "dark" ? "light" : "dark"} />
-      <NavigationContainer theme={navigationTheme}>
-        {isAuthenticated ? <AppNavigator /> : <AuthNavigator />}
+      <NavigationContainer theme={navigationTheme} ref={navigationRef}>
+        <AppNavigator />
       </NavigationContainer>
     </PaperProvider>
   );

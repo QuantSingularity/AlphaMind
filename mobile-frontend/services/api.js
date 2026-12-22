@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import axios from "axios";
 import { API_BASE_URL, API_TIMEOUT, STORAGE_KEYS } from "../constants/config";
+import { emitSessionExpired } from "./sessionEvents";
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -48,6 +49,11 @@ api.interceptors.response.use(
         } catch (storageError) {
           console.error("Failed to clear auth storage:", storageError);
         }
+        // A stored token the server no longer accepts (expired, or its user
+        // is gone): sign out so the app returns to Home. A wrong password on
+        // the sign-in request itself is a 401 too, but is not a session.
+        const url = error.config?.url ?? "";
+        if (!url.includes("/api/auth/")) emitSessionExpired();
       }
 
       return Promise.reject({

@@ -79,11 +79,11 @@ describe("SettingsScreen", () => {
     expect(screen.getByText("System Default")).toBeTruthy();
   });
 
-  it("renders notification toggles", () => {
+  it("says notifications are not available yet", () => {
     renderWithProviders(createMockStore());
-    expect(screen.getByText("Trade Alerts")).toBeTruthy();
-    expect(screen.getByText("Research Updates")).toBeTruthy();
-    expect(screen.getByText("Price Alerts")).toBeTruthy();
+    expect(screen.getByText("Notifications")).toBeTruthy();
+    expect(screen.getByText("Not available yet")).toBeTruthy();
+    expect(screen.queryByText("Trade Alerts")).toBeNull();
   });
 
   it("renders sign out button", () => {

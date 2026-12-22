@@ -1,6 +1,13 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { render, screen, waitFor } from "@testing-library/react-native";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
+import { Alert } from "react-native";
 import App from "../../App";
+import { emitSessionExpired } from "../../services/sessionEvents";
 import api from "../../services/api";
 
 jest.mock("../../services/api", () => ({
@@ -46,78 +53,111 @@ jest.mock("react-native-safe-area-context", () => {
   };
 });
 
-describe("App integration", () => {
+const signedIn = async (user) => {
+  await AsyncStorage.setItem("@alphamind/auth_token", "test-token");
+  await AsyncStorage.setItem("@alphamind/user_data", JSON.stringify(user));
+};
+
+describe("App starts on the Home page", () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     await AsyncStorage.clear();
-  });
-
-  it("renders auth screen when not authenticated", async () => {
-    render(<App />);
-
-    await waitFor(() => {
-      expect(screen.getByText("AlphaMind")).toBeTruthy();
-    });
-  }, 15000);
-
-  it("shows sign in button on login screen", async () => {
-    render(<App />);
-
-    await waitFor(() => {
-      expect(screen.getByText("Sign In")).toBeTruthy();
-    });
-  }, 15000);
-
-  it("shows create account link on login screen", async () => {
-    render(<App />);
-
-    await waitFor(() => {
-      expect(screen.getByText("Create an Account")).toBeTruthy();
-    });
-  }, 15000);
-});
-
-describe("Auth flow", () => {
-  beforeEach(async () => {
-    jest.clearAllMocks();
-    await AsyncStorage.clear();
-    // Portfolio API returns null data so HomeScreen renders without spinner/error
     api.get.mockResolvedValue({ data: null });
   });
 
-  it("shows dashboard when authenticated", async () => {
-    const testUser = { id: 1, name: "Test User", email: "test@example.com" };
-    await AsyncStorage.setItem("@alphamind/auth_token", "test-token");
-    await AsyncStorage.setItem(
-      "@alphamind/user_data",
-      JSON.stringify(testUser),
-    );
-
+  it("opens on Home for a guest, not on the login screen", async () => {
     render(<App />);
 
-    await waitFor(
-      () => {
-        expect(screen.getByText("Dashboard")).toBeTruthy();
-      },
-      { timeout: 10000 },
-    );
+    expect(await screen.findByText("testable strategies")).toBeTruthy();
+    expect(screen.getByText("Get started free")).toBeTruthy();
+    expect(screen.getByText("Five areas, one workspace")).toBeTruthy();
+    expect(screen.queryByText("Create an Account")).toBeNull();
   }, 15000);
 
-  it("shows welcome message with user name when authenticated", async () => {
-    const testUser = { id: 1, name: "Jane Doe", email: "jane@example.com" };
-    await AsyncStorage.setItem("@alphamind/auth_token", "test-token");
-    await AsyncStorage.setItem(
-      "@alphamind/user_data",
-      JSON.stringify(testUser),
-    );
-
+  it("goes from Home to Sign In and back", async () => {
     render(<App />);
 
-    await waitFor(
-      () => {
-        expect(screen.getByText("Jane Doe")).toBeTruthy();
-      },
-      { timeout: 10000 },
-    );
+    fireEvent.press(await screen.findByTestId("sign-in-top"));
+    expect(await screen.findByText("Create an Account")).toBeTruthy();
+
+    fireEvent.press(screen.getByText("Back to home"));
+    expect(await screen.findByText("testable strategies")).toBeTruthy();
   }, 15000);
+
+  it("goes from Home to Create account", async () => {
+    render(<App />);
+
+    fireEvent.press(await screen.findByText("Get started free"));
+    expect(
+      await screen.findByText("Already have an account? Sign In"),
+    ).toBeTruthy();
+  }, 15000);
+
+  it("opens the public Documentation page without signing in", async () => {
+    render(<App />);
+
+    fireEvent.press(await screen.findByText("Docs"));
+    await waitFor(() =>
+      expect(screen.queryByText("Get started free")).toBeNull(),
+    );
+    expect(screen.getAllByText(/Documentation/).length).toBeGreaterThan(0);
+  }, 15000);
+});
+
+describe("Signed-in flow", () => {
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    await AsyncStorage.clear();
+    api.get.mockResolvedValue({ data: null });
+  });
+
+  it("still starts on Home with an Open dashboard button", async () => {
+    await signedIn({ id: 1, name: "Jane Doe", email: "jane@example.com" });
+    render(<App />);
+
+    expect(await screen.findByText("Open dashboard, Jane")).toBeTruthy();
+    expect(screen.queryByText("Get started free")).toBeNull();
+  }, 15000);
+
+  it("opens the dashboard with the welcome message and the Strategies tab", async () => {
+    await signedIn({ id: 1, name: "Jane Doe", email: "jane@example.com" });
+    render(<App />);
+
+    fireEvent.press(await screen.findByText("Open dashboard, Jane"));
+    expect(await screen.findByText("Welcome back, Jane")).toBeTruthy();
+
+    fireEvent.press(screen.getByText("Strategies"));
+    expect(await screen.findByText("Trading Strategies")).toBeTruthy();
+    expect(screen.queryByText("Key Features")).toBeNull();
+  }, 20000);
+
+  it("signs out from the account menu and returns to Home", async () => {
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    await signedIn({ id: 1, name: "Jane Doe", email: "jane@example.com" });
+    render(<App />);
+
+    fireEvent.press(await screen.findByText("Open dashboard, Jane"));
+    fireEvent.press(await screen.findByLabelText("Account menu"));
+    fireEvent.press(await screen.findByText("Sign out"));
+
+    expect(alertSpy).toHaveBeenCalled();
+    await alertSpy.mock.calls[0][2][1].onPress();
+
+    expect(await screen.findByText("Get started free")).toBeTruthy();
+    alertSpy.mockRestore();
+  }, 20000);
+
+  it("returns to Home when the API rejects the stored session", async () => {
+    await signedIn({ id: 1, name: "Jane Doe", email: "jane@example.com" });
+    render(<App />);
+
+    fireEvent.press(await screen.findByText("Open dashboard, Jane"));
+    expect(await screen.findByText("Welcome back, Jane")).toBeTruthy();
+
+    // A data request came back 401 (token expired).
+    await waitFor(() => emitSessionExpired());
+
+    expect(await screen.findByText("Get started free")).toBeTruthy();
+    expect(screen.queryByText("Welcome back, Jane")).toBeNull();
+  }, 20000);
 });

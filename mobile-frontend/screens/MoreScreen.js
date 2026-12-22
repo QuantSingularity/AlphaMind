@@ -1,29 +1,46 @@
 import { ScrollView, StyleSheet, View } from "react-native";
-import { Divider, Icon, Text, useTheme } from "react-native-paper";
+import { Button, Divider, Icon, Text, useTheme } from "react-native-paper";
 import { TouchableRipple } from "react-native-paper";
+import { useDispatch, useSelector } from "react-redux";
+import { logoutUser } from "../store/slices/authSlice";
+import { confirmAction } from "../utils/confirm";
+import { initialsOf } from "../utils/format";
 
+// Everything the web sidebar and header offer that does not fit in the tab bar.
 const ITEMS = [
   {
+    label: "Home",
+    description: "The AlphaMind home page",
+    icon: "home-outline",
+    route: "Home",
+  },
+  {
     label: "Trading",
-    description: "Place orders and view the blotter",
+    description: "Place paper orders and view the blotter",
     icon: "swap-horizontal",
     route: "Trading",
   },
   {
     label: "Market Data",
-    description: "Live quotes and price history",
+    description: "Delayed quotes and price history",
     icon: "chart-line",
     route: "MarketData",
   },
   {
-    label: "Backtest",
+    label: "Backtesting",
     description: "Run a strategy backtest",
     icon: "chart-timeline-variant",
     route: "Backtest",
   },
   {
+    label: "Alternative Data",
+    description: "Satellite, filing and sentiment modules",
+    icon: "satellite-variant",
+    route: "AlternativeData",
+  },
+  {
     label: "Research",
-    description: "Latest papers and applied research",
+    description: "Applied research and papers",
     icon: "flask-outline",
     route: "Research",
   },
@@ -35,13 +52,13 @@ const ITEMS = [
   },
   {
     label: "About",
-    description: "Mission, team, and technology",
+    description: "Mission, project, and technology",
     icon: "information-outline",
     route: "About",
   },
   {
     label: "Settings",
-    description: "Appearance, notifications, and account",
+    description: "Appearance and account",
     icon: "cog-outline",
     route: "Settings",
   },
@@ -50,12 +67,37 @@ const ITEMS = [
 export default function MoreScreen({ navigation }) {
   const theme = useTheme();
   const styles = createStyles(theme);
+  const dispatch = useDispatch();
+  const user = useSelector((state) => state.auth.user);
+
+  const handleSignOut = () =>
+    confirmAction({
+      title: "Sign Out",
+      message: "Are you sure you want to sign out?",
+      confirmLabel: "Sign Out",
+      onConfirm: () => dispatch(logoutUser()),
+    });
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <View style={styles.hero}>
         <Text style={styles.title}>More</Text>
         <Text style={styles.subtitle}>Research, docs, and workspace</Text>
+        {user && (
+          <View style={styles.userRow}>
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>
+                {initialsOf(user.name || user.email)}
+              </Text>
+            </View>
+            <View style={styles.rowText}>
+              <Text style={styles.rowLabel}>
+                {user.name || "AlphaMind Trader"}
+              </Text>
+              {!!user.email && <Text style={styles.rowDesc}>{user.email}</Text>}
+            </View>
+          </View>
+        )}
       </View>
 
       <View style={styles.section}>
@@ -90,12 +132,44 @@ export default function MoreScreen({ navigation }) {
           ))}
         </View>
       </View>
+
+      <View style={styles.signOutSection}>
+        <Button
+          mode="outlined"
+          icon="logout"
+          textColor={theme.colors.error}
+          style={styles.signOutBtn}
+          contentStyle={styles.signOutContent}
+          onPress={handleSignOut}
+          testID="sign-out-button"
+        >
+          Sign out
+        </Button>
+      </View>
     </ScrollView>
   );
 }
 
 const createStyles = (theme) =>
   StyleSheet.create({
+    avatar: {
+      alignItems: "center",
+      backgroundColor: theme.colors.primary,
+      borderRadius: 20,
+      height: 40,
+      justifyContent: "center",
+      width: 40,
+    },
+    avatarText: { color: "#ffffff", fontSize: 14, fontWeight: "800" },
+    signOutBtn: { borderColor: theme.colors.error, borderRadius: 8 },
+    signOutContent: { paddingVertical: 6 },
+    signOutSection: { paddingBottom: 32, paddingHorizontal: 16 },
+    userRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 12,
+      marginTop: 16,
+    },
     card: {
       backgroundColor: theme.colors.surface,
       borderColor: theme.colors.outlineVariant,

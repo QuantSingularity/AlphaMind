@@ -8,22 +8,25 @@ import {
   TextInput,
   useTheme,
 } from "react-native-paper";
+import { useDispatch } from "react-redux";
+import CompareSpy from "../components/CompareSpy";
+import EquityChart from "../components/EquityChart";
+import RunLabel from "../components/RunLabel";
 import { researchService } from "../services/researchService";
+import {
+  fetchStrategies,
+  invalidateStrategy,
+} from "../store/slices/strategiesSlice";
+import {
+  drawdownOrNA,
+  formatCurrency,
+  formatPercentage,
+  numOrNA,
+} from "../utils/format";
 
-const formatCurrency = (n) =>
-  `$${Number(n ?? 0).toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-
-const pct = (n) =>
-  `${Number(n ?? 0) >= 0 ? "+" : ""}${Number(n ?? 0).toFixed(2)}%`;
-
-// Null means "not measurable" (for example no completed trades): N/A.
-const num = (v) => (v == null ? "N/A" : Number(v).toFixed(2));
-
-export default function BacktestScreen() {
+export default function BacktestScreen({ route }) {
   const theme = useTheme();
+  const dispatch = useDispatch();
   const styles = useMemo(() => createStyles(theme), [theme]);
 
   const [strategies, setStrategies] = useState([]);
@@ -44,7 +47,11 @@ export default function BacktestScreen() {
         if (!active) return;
         const arr = Array.isArray(list) ? list : [];
         setStrategies(arr);
-        if (arr.length > 0) setStrategyId(arr[0].id);
+        // Opened from a strategy ("Run a backtest"): preselect that one.
+        const requested = route?.params?.strategyId;
+        const preselected = arr.find((s) => s.id === requested);
+        if (preselected) setStrategyId(preselected.id);
+        else if (arr.length > 0) setStrategyId(arr[0].id);
       })
       .catch(() => active && setStrategies([]));
     return () => {
@@ -68,53 +75,54 @@ export default function BacktestScreen() {
         Number(capital) || 0,
       );
       setResult(res);
-    } catch {
-      setError(
-        "The backtest could not be run. Check the API connection and inputs.",
-      );
+      // The run is stored on the strategy: refresh its card, curve and
+      // history (the web app invalidates the same queries).
+      dispatch(invalidateStrategy(strategyId));
+      dispatch(fetchStrategies());
+    } catch (err) {
+      setError(err?.message || "Backtest failed.");
     } finally {
       setRunning(false);
     }
   };
 
+  // Backend figures are fractions (0.31 = 31%); null means not measurable
+  // (for example no completed trades) and is shown as N/A.
   const metrics = result
     ? [
         {
           label: "Total Return",
-          value: pct(result.totalReturn),
+          value: formatPercentage(result.totalReturn),
           tone: result.totalReturn >= 0 ? "pos" : "neg",
         },
         {
           label: "Annualised",
-          value: pct(result.annualisedReturn),
+          value: formatPercentage(result.annualisedReturn),
           tone: result.annualisedReturn >= 0 ? "pos" : "neg",
         },
         {
           label: "Sharpe",
-          value: num(result.sharpeRatio),
+          value: numOrNA(result.sharpeRatio),
           tone: "neutral",
         },
         {
           label: "Sortino",
-          value: num(result.sortinoRatio),
+          value: numOrNA(result.sortinoRatio),
           tone: "neutral",
         },
         {
           label: "Max Drawdown",
-          value: `-${(Number(result.maxDrawdown ?? 0) * 100).toFixed(1)}%`,
+          value: drawdownOrNA(result.maxDrawdown),
           tone: "neg",
         },
         {
           label: "Win Rate",
-          value:
-            result.winRate == null
-              ? "N/A"
-              : `${(Number(result.winRate) * 100).toFixed(1)}%`,
+          value: formatPercentage(result.winRate),
           tone: "neutral",
         },
         {
           label: "Profit Factor",
-          value: num(result.profitFactor),
+          value: numOrNA(result.profitFactor),
           tone: "neutral",
         },
         {
@@ -124,6 +132,14 @@ export default function BacktestScreen() {
         },
       ]
     : [];
+
+  const curve = Array.isArray(result?.equityCurve) ? result.equityCurve : [];
+  const equityValues = curve
+    .map((p) => Number(p.equity))
+    .filter(Number.isFinite);
+  const benchmarkValues = curve.some((p) => p.benchmark != null)
+    ? curve.map((p) => Number(p.benchmark))
+    : null;
 
   const toneColor = (tone) =>
     tone === "pos"
@@ -135,7 +151,7 @@ export default function BacktestScreen() {
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <View style={styles.hero}>
-        <Text style={styles.title}>Backtest</Text>
+        <Text style={styles.title}>Backtesting</Text>
         <Text style={styles.subtitle}>
           Simulate a strategy over a historical window
         </Text>
@@ -194,6 +210,10 @@ export default function BacktestScreen() {
           left={<TextInput.Affix text="$" />}
           style={styles.input}
         />
+        <Text style={styles.hint}>
+          Single-symbol runs use 0.1% commission and 1 bp slippage per fill.
+          DDPG uses turnover costs.
+        </Text>
         <Button
           mode="contained"
           onPress={runBacktest}
@@ -210,12 +230,22 @@ export default function BacktestScreen() {
         <View style={styles.loading}>
           <ActivityIndicator color={theme.colors.primary} />
           <Text style={styles.hint}>Simulating trades...</Text>
+          <Text style={styles.hint}>
+            A DDPG run trains a model and can take a few minutes.
+          </Text>
         </View>
       )}
+
+      <CompareSpy
+        startDate={startDate}
+        endDate={endDate}
+        initialCapital={Number(capital) || 0}
+      />
 
       {result && (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Results</Text>
+          <RunLabel run={result} />
           <View style={styles.metricGrid}>
             {metrics.map((m) => (
               <View key={m.label} style={styles.metricCard}>
@@ -228,6 +258,20 @@ export default function BacktestScreen() {
               </View>
             ))}
           </View>
+          {equityValues.length > 1 && (
+            <View style={styles.chartCard}>
+              <Text style={styles.chartTitle}>Equity curve vs benchmark</Text>
+              <EquityChart
+                values={equityValues}
+                benchmark={benchmarkValues}
+                height={190}
+                showRange
+                formatValue={(v) => `$${(v / 1000).toFixed(0)}k`}
+                accessibilityLabel="Backtest equity curve versus benchmark"
+              />
+              <Text style={styles.hint}>Strategy vs benchmark (grey line)</Text>
+            </View>
+          )}
         </View>
       )}
     </ScrollView>
@@ -236,6 +280,20 @@ export default function BacktestScreen() {
 
 const createStyles = (theme) =>
   StyleSheet.create({
+    chartCard: {
+      backgroundColor: theme.colors.surface,
+      borderColor: theme.colors.outlineVariant,
+      borderRadius: 12,
+      borderWidth: 1,
+      marginTop: 4,
+      padding: 16,
+    },
+    chartTitle: {
+      color: theme.colors.onSurface,
+      fontSize: 15,
+      fontWeight: "700",
+      marginBottom: 12,
+    },
     chip: {
       marginBottom: 4,
     },

@@ -10,6 +10,12 @@ The mobile application provides the following key features:
 
 - **Authentication**: Complete login and registration system with JWT token management
 - **Portfolio Monitoring**: Real-time tracking of portfolio performance with KPI cards
+- **Strategies**: save a private strategy (momentum, mean reversion, moving
+  average trend or DDPG), activate it, edit its parameters, and read its stored
+  backtest runs
+- **Backtesting**: run a strategy on historical prices, see what the run
+  measured (dates, capital, price source, seed), and compare the SPY rules and
+  buy-and-hold on one price snapshot
 - **Dashboard**: Visual analytics and performance metrics with refresh capability
 - **Research Access**: Browse and access research papers and publications
 - **Settings Management**: Theme preferences, notification settings, and user profile
@@ -26,11 +32,22 @@ Light, or Dark) from Settings.
 
 Navigation flow:
 
-1. Unauthenticated users start on a Landing screen, then proceed to Sign In or
-   Create an Account.
-2. Authenticated users see a bottom tab bar: Home (dashboard), Strategies,
-   Portfolio, Risk, and More. The More tab links to Research, Documentation,
-   About, and Settings.
+1. The app always starts on the public **Home** page (hero, capabilities,
+   backtests on real prices, AI / ML core), signed in or not. It mirrors the
+   web Home page. Guests get "Get started free" and "Sign in"; signed-in users
+   get "Open dashboard".
+2. Documentation, Research and About are public, like the web app, so they can
+   be opened from Home before signing in.
+3. Signing in or creating an account lands on the dashboard; signing out
+   returns to Home.
+4. Signed-in users see a bottom tab bar: Dashboard, Strategies, Portfolio,
+   Risk, and More. The More tab links to Home, Trading, Market Data,
+   Backtesting, Alternative Data, Research, Documentation, About, and
+   Settings, and has a Sign out button.
+5. If the API rejects the stored token (expired session), the app signs out and
+   returns to Home, like the web app.
+6. Every signed-in header carries an account menu (avatar) with Account
+   settings, Home and **Sign out**, like the web header's user menu.
 
 ## Technology Stack
 
@@ -55,16 +72,64 @@ mobile-frontend/
 │   └── integration/          # Integration tests
 ├── assets/                    # Static assets (images, fonts)
 ├── components/                # Reusable UI components
+│   ├── Brand.js               # Logo mark and wordmark
+│   ├── DataSourceBadge.js     # Which market data provider is active
+│   ├── EquityChart.js         # SVG equity / drawdown chart
 │   ├── ErrorMessage.js
+│   ├── HeaderActions.js       # Theme toggle + account menu / Sign in
 │   ├── KPICard.js
-│   └── LoadingSpinner.js
+│   ├── LoadingSpinner.js
+│   ├── CompareSpy.js          # Compare the SPY rules and buy-and-hold
+│   ├── RunHistory.js          # A strategy's stored backtest runs, CSV share
+│   ├── RunLabel.js            # Dates, capital, symbol, price source, seed
+│   ├── StrategyBuilder.js     # Save a private strategy
+│   ├── ThemeToggle.js
+│   └── UserMenu.js            # Account menu with Sign out
 ├── constants/                 # Application constants
 │   ├── config.js             # API and app configuration
 │   └── theme.js              # Theme definitions
 ├── hooks/                     # Custom React hooks
 ├── navigation/                # Navigation configuration
-│   ├── AppNavigator.js       # Main app navigator
-│   └── AuthNavigator.js      # Authentication navigator
+│   ├── AppNavigator.js       # Root stack: Home first, public, guest and signed-in screens
+│   └── navigationRef.js      # Lets App.js reset to Home / Dashboard on sign out / in
+├── screens/                   # Screen components
+│   ├── AboutScreen.js
+│   ├── AlternativeDataScreen.js
+│   ├── BacktestScreen.js
+│   ├── DashboardScreen.js     # Trading dashboard (signed-in landing tab)
+│   ├── DocumentationScreen.js
+│   ├── HomeScreen.js          # Public home page (first screen of the app)
+│   ├── LoginScreen.js
+│   ├── MarketDataScreen.js
+│   ├── MoreScreen.js
+│   ├── PortfolioScreen.js
+│   ├── RegisterScreen.js
+│   ├── ResearchScreen.js
+│   ├── RiskScreen.js
+│   ├── SettingsScreen.js
+│   ├── StrategiesScreen.js
+│   └── TradingScreen.js
+├── services/             # Service tests
+│   ├── store/                # Redux tests
+│   └── integration/          # Integration tests
+├── assets/                    # Static assets (images, fonts)
+├── components/                # Reusable UI components
+│   ├── Brand.js               # Logo mark and wordmark
+│   ├── DataSourceBadge.js     # Which market data provider is active
+│   ├── EquityChart.js         # SVG equity / drawdown chart
+│   ├── ErrorMessage.js
+│   ├── HeaderActions.js       # Theme toggle + account menu / Sign in
+│   ├── KPICard.js
+│   ├── LoadingSpinner.js
+│   ├── ThemeToggle.js
+│   └── UserMenu.js            # Account menu with Sign out
+├── constants/                 # Application constants
+│   ├── config.js             # API and app configuration
+│   └── theme.js              # Theme definitions
+├── hooks/                     # Custom React hooks
+├── navigation/                # Navigation configuration
+│   ├── AppNavigator.js       # Root stack: Home first, public, guest and signed-in screens
+│   └── navigationRef.js      # Lets App.js reset to Home / Dashboard on sign out / in
 ├── screens/                   # Screen components
 │   ├── DocumentationScreen.js
 │   ├── FeaturesScreen.js
@@ -76,15 +141,19 @@ mobile-frontend/
 ├── services/                  # API and external services
 │   ├── api.js                # Axios instance with interceptors
 │   ├── authService.js        # Authentication API
+│   ├── marketService.js      # Market data API
+│   ├── sessionEvents.js      # 401 from the API -> sign out
 │   ├── portfolioService.js   # Portfolio API
-│   └── researchService.js    # Research API
+│   ├── researchService.js    # Research, risk and alternative data API
+│   └── strategyService.js    # Strategies API
 ├── store/                     # Redux store
 │   ├── index.js              # Store configuration
 │   └── slices/               # Redux slices
 │       ├── authSlice.js
 │       ├── portfolioSlice.js
-│       └── settingsSlice.js
-├── utils/                     # Utility functions
+│       ├── settingsSlice.js
+│       └── strategiesSlice.js
+├── utils/                     # confirm.js (Sign out / Close dialogs), csv.js, format.js, strategyBuilder.js
 ├── App.js                     # Root component
 ├── index.js                   # App entry point
 ├── app.json                   # Expo configuration
@@ -285,7 +354,7 @@ Users can switch themes in Settings screen.
 
 - Redux Toolkit for centralized state
 - Async thunks for API calls
-- Slices for auth, portfolio, and settings
+- Slices for auth, portfolio, strategies, and settings
 - Persistent state with AsyncStorage
 
 ### API Integration
@@ -297,10 +366,14 @@ Users can switch themes in Settings screen.
 
 ### Navigation
 
-- Tab-based navigation for main screens
-- Stack navigation for authentication flow
-- Protected routes requiring authentication
-- Deep linking support
+- One root stack that starts on the public Home page
+- Public screens (Home, Documentation, Research, About), guest screens (Sign
+  in, Create account) and signed-in screens (tabs, Trading, Market Data,
+  Backtesting, Alternative Data, Settings); protected screens are only
+  registered while signed in
+- Bottom tabs for the main workspace: Dashboard, Strategies, Portfolio, Risk,
+  More
+- Signing in resets to the dashboard; signing out resets to Home
 
 ## Building for Production
 

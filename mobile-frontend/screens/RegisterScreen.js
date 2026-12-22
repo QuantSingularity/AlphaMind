@@ -311,6 +311,17 @@ export default function RegisterScreen({ navigation }) {
           >
             Already have an account? Sign In
           </Button>
+
+          <Button
+            mode="text"
+            icon="arrow-left"
+            onPress={() => navigation.navigate("Home")}
+            textColor={theme.colors.onSurfaceVariant}
+            style={{ marginTop: 12 }}
+            disabled={loading}
+          >
+            Back to home
+          </Button>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

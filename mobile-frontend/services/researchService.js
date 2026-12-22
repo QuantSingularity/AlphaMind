@@ -50,6 +50,17 @@ export const researchService = {
     return response.data;
   },
 
+  getCorrelationMatrix: async () => {
+    const response = await api.get(API_ENDPOINTS.RISK.CORRELATION);
+    return response.data;
+  },
+
+  // Risk profile scores (0-100) per dimension; unmeasured ones are null.
+  getRiskRadar: async () => {
+    const response = await api.get(API_ENDPOINTS.RISK.RADAR);
+    return response.data;
+  },
+
   // ── Strategies ───────────────────────────────────────────────────────────
 
   getStrategies: async () => {
@@ -59,12 +70,22 @@ export const researchService = {
 
   // ── Backtest ─────────────────────────────────────────────────────────────
 
+  // A DDPG run trains a model, so it can take minutes: allow ten.
   runBacktest: async (strategyId, startDate, endDate, initialCapital) => {
-    const response = await api.post(API_ENDPOINTS.BACKTEST.RUN, {
-      strategyId,
-      startDate,
-      endDate,
-      initialCapital,
+    const response = await api.post(
+      API_ENDPOINTS.BACKTEST.RUN,
+      { strategyId, startDate, endDate, initialCapital },
+      { timeout: 600000 },
+    );
+    return response.data;
+  },
+
+  // Fresh comparison of the SPY rules and buy-and-hold on one price
+  // snapshot. Leaves saved runs unchanged.
+  // body: { startDate, endDate, initialCapital, commissionBps, slippageBps }
+  compareSpy: async (body) => {
+    const response = await api.post(API_ENDPOINTS.BACKTEST.COMPARE, body, {
+      timeout: 120000,
     });
     return response.data;
   },

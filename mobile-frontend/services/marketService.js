@@ -7,6 +7,12 @@ export const marketService = {
     return response.data;
   },
 
+  // Which provider the backend is using (delayed Yahoo Finance, synthetic...).
+  getStatus: async () => {
+    const response = await api.get(API_ENDPOINTS.MARKET.STATUS);
+    return response.data;
+  },
+
   getQuote: async (symbol) => {
     const response = await api.get(API_ENDPOINTS.MARKET.QUOTE(symbol));
     return response.data;

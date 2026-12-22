@@ -75,7 +75,11 @@ export const API_ENDPOINTS = {
     // Legacy paths kept so existing tests pass
     DETAILS: (id) => `/api/strategies/${id}`,
     PERFORMANCE: (id) => `/api/strategies/${id}/performance`,
+    UPDATE: (id) => `/api/v1/strategies/${id}`,
+    CREATE: "/api/v1/strategies/",
     EQUITY_CURVE: (id) => `/api/v1/strategies/${id}/equity-curve`,
+    // Completed backtest runs stored on the strategy (run history).
+    BACKTESTS: (id) => `/api/v1/strategies/${encodeURIComponent(id)}/backtests`,
     ACTIVATE: (id) => `/api/v1/strategies/${id}/activate`,
     DEACTIVATE: (id) => `/api/v1/strategies/${id}/deactivate`,
   },
@@ -83,6 +87,7 @@ export const API_ENDPOINTS = {
   MARKET: {
     // Legacy key kept so existing tests pass
     QUOTES: "/api/v1/market-data/quotes",
+    STATUS: "/api/v1/market-data/status",
     CHART: "/api/v1/market-data/historical", // restored - tests check for CHART
     QUOTE: (symbol) => `/api/v1/market-data/quote/${symbol}`,
     HISTORICAL: (symbol) => `/api/v1/market-data/historical/${symbol}`,
@@ -109,6 +114,7 @@ export const API_ENDPOINTS = {
   BACKTEST: {
     RUN: "/api/v1/backtest/",
     RESULTS: (strategyId) => `/api/v1/backtest/${strategyId}`,
+    COMPARE: "/api/v1/backtest/compare",
   },
 
   ALTERNATIVE_DATA: {

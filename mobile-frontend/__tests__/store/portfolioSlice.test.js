@@ -1,20 +1,26 @@
 import portfolioReducer, {
   clearError,
   fetchHoldings,
+  closePosition,
   fetchPerformance,
   fetchPortfolio,
+  fetchPositions,
   resetPortfolio,
 } from "../../store/slices/portfolioSlice";
-import { logoutUser } from "../../store/slices/authSlice";
+import { logoutUser, sessionExpired } from "../../store/slices/authSlice";
 
 describe("portfolioSlice", () => {
   const initialState = {
     data: null,
     performance: [],
+    performanceByTimeframe: {},
     holdings: [],
+    positions: [],
     loading: false,
     performanceLoading: false,
     holdingsLoading: false,
+    positionsLoading: false,
+    closingId: null,
     error: null,
     lastUpdated: null,
   };
@@ -87,6 +93,22 @@ describe("portfolioSlice", () => {
     expect(state.performance).toEqual(perfData);
   });
 
+  it("keeps each timeframe's performance separately", () => {
+    const month = { equityCurve: [{ value: 1 }] };
+    const year = { equityCurve: [{ value: 2 }] };
+    let state = portfolioReducer(initialState, {
+      type: fetchPerformance.fulfilled.type,
+      payload: month,
+      meta: { arg: "1M" },
+    });
+    state = portfolioReducer(state, {
+      type: fetchPerformance.fulfilled.type,
+      payload: year,
+      meta: { arg: "1Y" },
+    });
+    expect(state.performanceByTimeframe).toEqual({ "1M": month, "1Y": year });
+  });
+
   it("should handle fetchHoldings.pending", () => {
     const state = portfolioReducer(initialState, {
       type: fetchHoldings.pending.type,
@@ -125,5 +147,51 @@ describe("portfolioSlice", () => {
       type: logoutUser.rejected.type,
     });
     expect(state).toEqual(initialState);
+  });
+
+  it("stores open positions from fetchPositions", () => {
+    const positions = [{ id: "p1", ticker: "AAPL", quantity: 10 }];
+    expect(
+      portfolioReducer(initialState, {
+        type: fetchPositions.fulfilled.type,
+        payload: positions,
+      }).positions,
+    ).toEqual(positions);
+  });
+
+  it("ignores a non-array positions payload", () => {
+    expect(
+      portfolioReducer(initialState, {
+        type: fetchPositions.fulfilled.type,
+        payload: null,
+      }).positions,
+    ).toEqual([]);
+  });
+
+  it("tracks the position being closed and clears it when done", () => {
+    const pending = portfolioReducer(initialState, {
+      type: closePosition.pending.type,
+      meta: { arg: "p1" },
+    });
+    expect(pending.closingId).toBe("p1");
+    expect(
+      portfolioReducer(pending, { type: closePosition.fulfilled.type })
+        .closingId,
+    ).toBeNull();
+    const failed = portfolioReducer(pending, {
+      type: closePosition.rejected.type,
+      payload: "Failed to close position",
+    });
+    expect(failed.closingId).toBeNull();
+    expect(failed.error).toBe("Failed to close position");
+  });
+
+  it("should reset when the session expires", () => {
+    const state = {
+      ...initialState,
+      data: { totalValue: 1 },
+      positions: [{ id: "p" }],
+    };
+    expect(portfolioReducer(state, sessionExpired())).toEqual(initialState);
   });
 });

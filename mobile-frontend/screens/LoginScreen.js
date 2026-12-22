@@ -255,6 +255,17 @@ export default function LoginScreen({ navigation }) {
           >
             Create an Account
           </Button>
+
+          <Button
+            mode="text"
+            icon="arrow-left"
+            onPress={() => navigation.navigate("Home")}
+            textColor={theme.colors.onSurfaceVariant}
+            style={{ marginTop: 12 }}
+            disabled={loading}
+          >
+            Back to home
+          </Button>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

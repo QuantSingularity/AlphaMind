@@ -26,3 +26,50 @@ export const describeSource = (source, dataType) => {
     ? `End of day · ${provider}`
     : `Delayed · ${provider}`;
 };
+
+// Describe the backend's market data provider from GET /market-data/status.
+// Mirrors web-frontend/src/utils/marketDataSource.ts (describeStatus).
+// tone: "brand" (delayed real data) | "warn" (synthetic) | "neutral".
+export const describeStatus = (status, isError = false) => {
+  if (isError) {
+    return {
+      label: "Market data offline",
+      description: "The backend's market data service could not be reached.",
+      tone: "neutral",
+    };
+  }
+  if (!status) {
+    return {
+      label: "Checking data source…",
+      description: "Asking the backend which market data provider is active.",
+      tone: "neutral",
+    };
+  }
+  if (status.primarySource === "yahoo_finance" && !status.yahooAvailable) {
+    return {
+      label: "Synthetic demo data",
+      description: `Yahoo Finance is temporarily unavailable, so prices are generated demo data.${
+        status.lastError ? ` Last error: ${status.lastError}` : ""
+      }`,
+      tone: "warn",
+    };
+  }
+  const { primarySource: source, primaryDataType: dataType } = status;
+  if (!source || source === "synthetic" || dataType === "synthetic") {
+    return {
+      label: "Synthetic demo data",
+      description:
+        "Generated prices for demonstration. Not real market data; a live provider was unavailable or disabled.",
+      tone: "warn",
+    };
+  }
+  const label = describeSource(source, dataType);
+  return {
+    label,
+    description:
+      dataType === "end_of_day"
+        ? "Previous session's prices."
+        : "Delayed quotes. Not real-time; outside trading hours this is the last session.",
+    tone: dataType === "end_of_day" ? "neutral" : "brand",
+  };
+};

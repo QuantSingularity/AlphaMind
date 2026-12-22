@@ -1,41 +1,9 @@
-import { Alert, Platform, ScrollView, StyleSheet, View } from "react-native";
-import {
-  Button,
-  Divider,
-  List,
-  RadioButton,
-  Switch,
-  Text,
-  useTheme,
-} from "react-native-paper";
+import { ScrollView, StyleSheet, View } from "react-native";
+import { Button, RadioButton, Text, useTheme } from "react-native-paper";
 import { useDispatch, useSelector } from "react-redux";
 import { logoutUser } from "../store/slices/authSlice";
-import {
-  resetSettings,
-  setDisplayPreferences,
-  setNotifications,
-  setTheme,
-} from "../store/slices/settingsSlice";
-
-// Alert.alert is a no-op on React Native Web, so confirmation dialogs (and the
-// actions behind them, like Sign Out) never fire in the browser. Use the
-// browser's confirm there and the native Alert on devices.
-function confirmAction({ title, message, confirmLabel, onConfirm }) {
-  if (Platform.OS === "web") {
-    const globalScope =
-      typeof globalThis !== "undefined" ? globalThis : undefined;
-    const ok =
-      globalScope && typeof globalScope.confirm === "function"
-        ? globalScope.confirm(`${title}\n\n${message}`)
-        : true;
-    if (ok) onConfirm();
-    return;
-  }
-  Alert.alert(title, message, [
-    { text: "Cancel", style: "cancel" },
-    { text: confirmLabel, onPress: onConfirm, style: "destructive" },
-  ]);
-}
+import { resetSettings, setTheme } from "../store/slices/settingsSlice";
+import { confirmAction } from "../utils/confirm";
 
 export default function SettingsScreen() {
   const theme = useTheme();
@@ -44,10 +12,6 @@ export default function SettingsScreen() {
   const { user } = useSelector((state) => state.auth);
 
   const handleThemeChange = (newTheme) => dispatch(setTheme(newTheme));
-  const handleNotificationToggle = (key) =>
-    dispatch(setNotifications({ [key]: !settings.notifications[key] }));
-  const handleCurrencyChange = (currency) =>
-    dispatch(setDisplayPreferences({ currency }));
 
   const handleLogout = () =>
     confirmAction({
@@ -151,6 +115,26 @@ export default function SettingsScreen() {
       paddingBottom: 4,
       paddingHorizontal: 16,
       paddingTop: 14,
+    },
+    badgeNeutral: {
+      alignSelf: "flex-start",
+      backgroundColor: theme.colors.surfaceVariant,
+      borderRadius: 999,
+      color: theme.colors.onSurfaceVariant,
+      fontSize: 11,
+      fontWeight: "700",
+      marginTop: 6,
+      overflow: "hidden",
+      paddingHorizontal: 10,
+      paddingVertical: 3,
+    },
+    noteText: {
+      color: theme.colors.onSurfaceVariant,
+      fontSize: 13,
+      lineHeight: 19,
+      paddingBottom: 16,
+      paddingHorizontal: 16,
+      paddingTop: 6,
     },
     sectionTitle: {
       color: theme.colors.onSurfaceVariant,
@@ -256,79 +240,16 @@ export default function SettingsScreen() {
         </View>
       </View>
 
-      {/* Notifications */}
+      {/* Notifications: not built yet, same note as the web Settings page */}
       <View style={styles.sectionCard}>
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Notifications</Text>
+          <Text style={styles.badgeNeutral}>Not available yet</Text>
         </View>
-        <List.Item
-          title="Trade Alerts"
-          description="Get notified when trades are executed"
-          style={styles.listItem}
-          right={() => (
-            <Switch
-              value={settings.notifications.tradeAlerts}
-              onValueChange={() => handleNotificationToggle("tradeAlerts")}
-              color={theme.colors.primary}
-            />
-          )}
-        />
-        <Divider />
-        <List.Item
-          title="Research Updates"
-          description="Receive new research paper notifications"
-          style={styles.listItem}
-          right={() => (
-            <Switch
-              value={settings.notifications.researchUpdates}
-              onValueChange={() => handleNotificationToggle("researchUpdates")}
-              color={theme.colors.primary}
-            />
-          )}
-        />
-        <Divider />
-        <List.Item
-          title="Price Alerts"
-          description="Alert on significant price movements"
-          style={styles.listItem}
-          right={() => (
-            <Switch
-              value={settings.notifications.priceAlerts}
-              onValueChange={() => handleNotificationToggle("priceAlerts")}
-              color={theme.colors.primary}
-            />
-          )}
-        />
-      </View>
-
-      {/* Display */}
-      <View style={styles.sectionCard}>
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Display</Text>
-        </View>
-        <View style={styles.radioGroupContainer}>
-          <Text style={styles.radioGroupLabel}>Currency</Text>
-          <RadioButton.Group
-            onValueChange={handleCurrencyChange}
-            value={settings.displayPreferences.currency}
-          >
-            <RadioButton.Item
-              label="USD ($)"
-              value="USD"
-              color={theme.colors.primary}
-            />
-            <RadioButton.Item
-              label="EUR (€)"
-              value="EUR"
-              color={theme.colors.primary}
-            />
-            <RadioButton.Item
-              label="GBP (£)"
-              value="GBP"
-              color={theme.colors.primary}
-            />
-          </RadioButton.Group>
-        </View>
+        <Text style={styles.noteText}>
+          AlphaMind does not send email or push notifications. Paper order fills
+          show on the Trading screen and risk figures on the Risk screen.
+        </Text>
       </View>
 
       {/* Actions */}

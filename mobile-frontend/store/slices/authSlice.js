@@ -62,6 +62,13 @@ const authSlice = createSlice({
     clearError: (state) => {
       state.error = null;
     },
+    // The API rejected the stored token: drop back to signed out.
+    sessionExpired: (state) => {
+      state.user = null;
+      state.isAuthenticated = false;
+      state.loading = false;
+      state.error = null;
+    },
     setUser: (state, action) => {
       state.user = action.payload;
       state.isAuthenticated = !!action.payload;
@@ -129,5 +136,5 @@ const authSlice = createSlice({
   },
 });
 
-export const { clearError, setUser } = authSlice.actions;
+export const { clearError, sessionExpired, setUser } = authSlice.actions;
 export default authSlice.reducer;

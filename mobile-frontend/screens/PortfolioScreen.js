@@ -2,8 +2,15 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { Icon, Text, useTheme } from "react-native-paper";
 import { useDispatch, useSelector } from "react-redux";
+import EquityChart from "../components/EquityChart";
 import KPICard from "../components/KPICard";
-import { fetchHoldings, fetchPortfolio } from "../store/slices/portfolioSlice";
+import {
+  fetchHoldings,
+  fetchPerformance,
+  fetchPortfolio,
+} from "../store/slices/portfolioSlice";
+
+const TIMEFRAMES = ["1W", "1M", "3M", "6M", "1Y"];
 
 const formatCurrency = (n) =>
   `$${Number(n ?? 0).toLocaleString("en-US", {
@@ -15,7 +22,14 @@ export default function PortfolioScreen() {
   const theme = useTheme();
   const dispatch = useDispatch();
   const portfolioState = useSelector((state) => state.portfolio) ?? {};
-  const { data = null, holdings = [], loading = false } = portfolioState;
+  const {
+    data = null,
+    holdings = [],
+    loading = false,
+    performanceByTimeframe = {},
+  } = portfolioState;
+  const [timeframe, setTimeframe] = useState("1M");
+  const performance = performanceByTimeframe[timeframe];
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
@@ -23,11 +37,19 @@ export default function PortfolioScreen() {
     dispatch(fetchHoldings());
   }, [dispatch]);
 
+  useEffect(() => {
+    dispatch(fetchPerformance(timeframe));
+  }, [dispatch, timeframe]);
+
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await Promise.all([dispatch(fetchPortfolio()), dispatch(fetchHoldings())]);
+    await Promise.all([
+      dispatch(fetchPortfolio()),
+      dispatch(fetchHoldings()),
+      dispatch(fetchPerformance(timeframe)),
+    ]);
     setRefreshing(false);
-  }, [dispatch]);
+  }, [dispatch, timeframe]);
 
   const kpis = useMemo(() => {
     const value = data?.totalValue ?? data?.value ?? 0;
@@ -40,7 +62,7 @@ export default function PortfolioScreen() {
     const changeColor = pnlPct >= 0 ? theme.colors.success : theme.colors.error;
     return [
       {
-        title: "Portfolio Value",
+        title: "Total Value",
         value: formatCurrency(value),
         change: known
           ? `${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(2)}%`
@@ -76,6 +98,13 @@ export default function PortfolioScreen() {
 
   const styles = useMemo(() => createStyles(theme), [theme]);
 
+  const equityValues = useMemo(() => {
+    const curve = Array.isArray(performance?.equityCurve)
+      ? performance.equityCurve
+      : [];
+    return curve.map((p) => Number(p.value)).filter(Number.isFinite);
+  }, [performance]);
+
   const normalizedHoldings = (holdings ?? []).map((h, i) => ({
     key: h.id ?? h.ticker ?? h.symbol ?? String(i),
     ticker: h.ticker ?? h.symbol ?? "-",
@@ -109,6 +138,39 @@ export default function PortfolioScreen() {
           {kpis.map((kpi, i) => (
             <KPICard key={i} {...kpi} isLoading={loading && !data} />
           ))}
+        </View>
+      </View>
+
+      <View style={styles.section}>
+        <View style={styles.perfCard}>
+          <View style={styles.perfHeader}>
+            <Text style={styles.perfTitle}>Portfolio performance</Text>
+          </View>
+          <View style={styles.tfRow}>
+            {TIMEFRAMES.map((t) => (
+              <Text
+                key={t}
+                onPress={() => setTimeframe(t)}
+                accessibilityRole="button"
+                style={[styles.tf, timeframe === t && styles.tfActive]}
+              >
+                {t}
+              </Text>
+            ))}
+          </View>
+          {equityValues.length > 1 ? (
+            <EquityChart
+              values={equityValues}
+              height={170}
+              showRange
+              formatValue={(v) => `$${(v / 1000).toFixed(1)}k`}
+              accessibilityLabel={`Portfolio performance, ${timeframe}`}
+            />
+          ) : (
+            <Text style={styles.emptyHint}>
+              No performance data for this period yet.
+            </Text>
+          )}
         </View>
       </View>
 
@@ -177,6 +239,36 @@ export default function PortfolioScreen() {
 
 const createStyles = (theme) =>
   StyleSheet.create({
+    perfCard: {
+      backgroundColor: theme.colors.surface,
+      borderColor: theme.colors.outlineVariant,
+      borderRadius: 12,
+      borderWidth: 1,
+      padding: 16,
+    },
+    perfHeader: { marginBottom: 10 },
+    perfTitle: {
+      color: theme.colors.onSurface,
+      fontSize: 16,
+      fontWeight: "700",
+    },
+    tf: {
+      borderColor: theme.colors.outlineVariant,
+      borderRadius: 8,
+      borderWidth: 1,
+      color: theme.colors.onSurfaceVariant,
+      fontSize: 12,
+      fontWeight: "600",
+      overflow: "hidden",
+      paddingHorizontal: 12,
+      paddingVertical: 5,
+    },
+    tfActive: {
+      backgroundColor: theme.colors.primary,
+      borderColor: theme.colors.primary,
+      color: "#ffffff",
+    },
+    tfRow: { flexDirection: "row", gap: 8, marginBottom: 14 },
     cPnl: { flex: 1.4, textAlign: "right" },
     cTicker: { flex: 2 },
     cValue: { flex: 1.6, textAlign: "right" },

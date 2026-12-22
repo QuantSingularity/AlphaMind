@@ -9,7 +9,14 @@ import {
   TextInput,
   useTheme,
 } from "react-native-paper";
+import { useDispatch } from "react-redux";
 import { tradingService } from "../services/tradingService";
+import {
+  fetchHoldings,
+  fetchPerformance,
+  fetchPortfolio,
+  fetchPositions,
+} from "../store/slices/portfolioSlice";
 
 const formatCurrency = (n) =>
   `$${Number(n ?? 0).toLocaleString("en-US", {
@@ -21,6 +28,7 @@ const ORDER_TYPES = ["MARKET", "LIMIT", "STOP"];
 
 export default function TradingScreen() {
   const theme = useTheme();
+  const dispatch = useDispatch();
   const styles = useMemo(() => createStyles(theme), [theme]);
 
   const [orders, setOrders] = useState([]);
@@ -80,6 +88,13 @@ export default function TradingScreen() {
       setQuantity("");
       setPrice("");
       await loadOrders();
+      // A fill moves cash, positions, P&L and risk: refresh them so the
+      // Dashboard, Portfolio and Risk tabs do not show the old figures (the
+      // web app invalidates the same queries after an order).
+      dispatch(fetchPortfolio());
+      dispatch(fetchPositions());
+      dispatch(fetchHoldings());
+      dispatch(fetchPerformance("1M"));
     } catch (err) {
       setError(err?.message || "The order could not be submitted.");
     } finally {
@@ -177,7 +192,11 @@ export default function TradingScreen() {
               style={styles.input}
             />
           )}
-          {!!error && <Text style={styles.error}>{error}</Text>}
+          {!!error && (
+            <Text accessibilityRole="alert" style={styles.error}>
+              {error}
+            </Text>
+          )}
           <Button
             mode="contained"
             onPress={submit}

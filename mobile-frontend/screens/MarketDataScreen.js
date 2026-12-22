@@ -7,6 +7,7 @@ import {
   useTheme,
 } from "react-native-paper";
 import { marketService } from "../services/marketService";
+import DataSourceBadge from "../components/DataSourceBadge";
 import { dayChangePercent, describeSource } from "../services/marketSource";
 
 const formatCurrency = (n) =>
@@ -65,6 +66,7 @@ export default function MarketDataScreen() {
         <Text style={styles.subtitle}>
           Delayed quotes across the tracked universe
         </Text>
+        <DataSourceBadge style={{ marginTop: 12 }} />
       </View>
 
       <View style={styles.section}>
