@@ -107,24 +107,24 @@ Status: **Working** (does what it says), **Partial** (works with gaps).
 <details>
 <summary>Source files behind each feature</summary>
 
-| Feature             | Source files                                                                                                                                                                                                                             |
-| :------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Market data         | [`market_data_service.py`](code/backend/app/services/market_data_service.py)<br>[`test_market_data_service.py`](code/backend/tests/test_market_data_service.py)                                                                          |
-| Authentication      | [`authentication.py`](code/backend/infrastructure/auth/authentication.py)<br>[`dependencies/__init__.py`](code/backend/app/api/dependencies/__init__.py)<br>[`test_auth.py`](code/backend/tests/test_auth.py)                            |
-| User accounts       | [`user.py`](code/backend/db/models/user.py)<br>[`user_repository.py`](code/backend/db/repositories/user_repository.py)                                                                                                                   |
-| Portfolio           | [`portfolio_service.py`](code/backend/app/services/portfolio_service.py)<br>[`portfolio_repository.py`](code/backend/db/repositories/portfolio_repository.py)<br>[`test_user_portfolios.py`](code/backend/tests/test_user_portfolios.py) |
-| Trading             | [`trading_service.py`](code/backend/app/services/trading_service.py)<br>[`test_trading_service.py`](code/backend/tests/test_trading_service.py)                                                                                          |
-| Rule backtests      | [`backtest_runner.py`](code/backend/app/services/backtest_runner.py)<br>[`backtest_prices.py`](code/backend/app/services/backtest_prices.py)                                                                                             |
-| `rl_agent` backtest | [`backtest_runner.py`](code/backend/app/services/backtest_runner.py)                                                                                                                                                                     |
-| `ml_alpha` backtest | [`backtest_runner.py`](code/backend/app/services/backtest_runner.py)                                                                                                                                                                     |
-| Strategy cards      | [`strategy_service.py`](code/backend/app/services/strategy_service.py)                                                                                                                                                                   |
-| Risk metrics        | [`risk_service.py`](code/backend/app/services/risk_service.py)<br>[`metrics.py`](code/backend/app/services/metrics.py)<br>[`test_metrics.py`](code/backend/tests/test_metrics.py)                                                        |
-| Research papers     | [`research.py`](code/backend/app/api/v1/routers/research.py)                                                                                                                                                                             |
-| Alternative data    | [`alternative_data.py`](code/backend/app/api/v1/routers/alternative_data.py)                                                                                                                                                             |
-| Web dashboard       | [`src`](web-frontend/src)<br>[`ResearchResults.tsx`](web-frontend/src/components/ResearchResults.tsx)                                                                                                                                    |
-| Mobile app          | [`mobile-frontend`](mobile-frontend)                                                                                                                                                                                                     |
-| Research library    | [`risk`](code/backend/risk)<br>[`execution`](code/backend/execution)<br>[`analytics`](code/backend/analytics)<br>[`connectors`](code/backend/market_data/connectors)                                                                     |
-| README charts       | [`generate_readme_charts.py`](scripts/generate_readme_charts.py)<br>[`test_readme_charts.py`](code/backend/tests/test_readme_charts.py)                                                                                                  |
+| Feature             | Main source                                                                | Tests                                                                                       |
+| :------------------ | :------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------ |
+| Market data         | [market_data_service.py](code/backend/app/services/market_data_service.py) | [test_market_data_service.py](code/backend/tests/test_market_data_service.py)               |
+| Authentication      | [authentication.py](code/backend/infrastructure/auth/authentication.py)    | [test_auth.py](code/backend/tests/test_auth.py)                                             |
+| User accounts       | [user.py](code/backend/db/models/user.py)                                  | [test_auth.py](code/backend/tests/test_auth.py)                                             |
+| Portfolio           | [portfolio_service.py](code/backend/app/services/portfolio_service.py)     | [test_portfolio_service.py](code/backend/tests/test_portfolio_service.py)                   |
+| Trading             | [trading_service.py](code/backend/app/services/trading_service.py)         | [test_trading_service.py](code/backend/tests/test_trading_service.py)                       |
+| Rule backtests      | [backtest_prices.py](code/backend/app/services/backtest_prices.py)         | [test_backtest_router.py](code/backend/tests/test_backtest_router.py)                       |
+| `rl_agent` backtest | [backtest_runner.py](code/backend/app/services/backtest_runner.py)         | [test_backtest_runner.py](code/backend/tests/test_backtest_runner.py)                       |
+| `ml_alpha` backtest | [backtest_runner.py](code/backend/app/services/backtest_runner.py)         | [test_backtest_runner.py](code/backend/tests/test_backtest_runner.py)                       |
+| Strategy cards      | [strategy_service.py](code/backend/app/services/strategy_service.py)       | [test_strategy_service.py](code/backend/tests/test_strategy_service.py)                     |
+| Risk metrics        | [risk_service.py](code/backend/app/services/risk_service.py)               | [test_risk_service.py](code/backend/tests/test_risk_service.py)                             |
+| Research papers     | [research.py](code/backend/app/api/v1/routers/research.py)                 | [test_frontend_contracts.py](code/backend/tests/test_frontend_contracts.py)                 |
+| Alternative data    | [alternative_data.py](code/backend/app/api/v1/routers/alternative_data.py) | [test_frontend_contracts.py](code/backend/tests/test_frontend_contracts.py)                 |
+| Web dashboard       | [App.tsx](web-frontend/src/App.tsx)                                        | [Dashboard.test.tsx](web-frontend/src/pages/Dashboard.test.tsx)                             |
+| Mobile app          | [App.js](mobile-frontend/App.js)                                           | [`__tests__`](mobile-frontend/__tests__)                                                    |
+| Research library    | [analytics](code/backend/analytics)                                        | [test_risk_execution_integration.py](code/backend/tests/test_risk_execution_integration.py) |
+| README charts       | [generate_readme_charts.py](scripts/generate_readme_charts.py)             | [test_readme_charts.py](code/backend/tests/test_readme_charts.py)                           |
 
 </details>
 
