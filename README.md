@@ -5,7 +5,7 @@
 ![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Node 20+](https://img.shields.io/badge/Node-20%2B-339933?logo=nodedotjs&logoColor=white)
 
-AlphaMind is a full-stack quantitative trading platform: a FastAPI backend serving portfolio, strategy, risk, backtest, market-data, trading, research, and alternative-data APIs, a React web dashboard, and a React Native (Expo) mobile app that share one "Quant Terminal" design language. Alongside the application sits a research library of machine-learning and quantitative modules: forecasting transformers, reinforcement-learning agents, generative models, Bayesian risk, and execution analytics.
+AlphaMind is a full-stack quantitative trading platform with a FastAPI backend, a React web dashboard and a React Native (Expo) mobile app. It also includes a research library covering forecasting, reinforcement learning, generative models, risk and execution analytics.
 
 <div align="center">
   <img src="docs/images/homepage.webp" alt="AlphaMind home page" width="100%">
@@ -57,7 +57,14 @@ flowchart TD
     services -->|"rl_agent and ml_alpha backtests"| ai["ai_models: agents, environments, forecasting"]
 ```
 
-AlphaMind is organized in tiers rather than a sprawl of microservices. The frontends own presentation and the backend owns the data contracts. A contract test suite pins every response field the clients read, so the tiers cannot drift apart silently. See [docs/architecture.md](docs/architecture.md) for detail.
+| Design choice            | Effect                           |
+| :----------------------- | :------------------------------- |
+| Tiers, not microservices | Clear and simple boundaries      |
+| Frontends                | Own presentation                 |
+| Backend                  | Owns the data contracts          |
+| Contract tests           | Pin every field the clients read |
+
+See [docs/architecture.md](docs/architecture.md) for detail.
 
 ## Project Structure
 
@@ -78,24 +85,48 @@ AlphaMind is organized in tiers rather than a sprawl of microservices. The front
 
 Status: **Working** (does what it says), **Partial** (works with gaps).
 
-| Feature                             | Current implementation                                                                                                                                                                                                                                                                                                             | Evidence / source file                                                                                                                                 | Status  | Remaining work                                                                     |
-| :---------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------- | :------ | :--------------------------------------------------------------------------------- |
-| Market data                         | Delayed Yahoo Finance quotes and history, optional Polygon previous-day quotes, labelled synthetic fallback, caching and provider cool-downs                                                                                                                                                                                       | `code/backend/app/services/market_data_service.py`, `code/backend/tests/test_market_data_service.py`                                                   | Working | No bid or ask; Yahoo data is delayed                                               |
-| Authentication                      | bcrypt and JWT; every data endpoint requires a Bearer token (research papers are public); logout revokes the token; failed logins are rate limited; development-only demo session                                                                                                                                                  | `code/backend/infrastructure/auth/authentication.py`, `code/backend/app/api/dependencies/__init__.py`, `code/backend/tests/test_auth.py`               | Working | Cookie-based sessions for the web app                                              |
-| User accounts                       | Stored in the `users` table (Alembic migration 003), passwords hashed with bcrypt                                                                                                                                                                                                                                                  | `code/backend/db/models/user.py`, `code/backend/db/repositories/user_repository.py`                                                                    | Working | Roles and password reset                                                           |
-| Portfolio                           | One paper portfolio per user (`portfolios` table, migration 004) with stored cash; new accounts start with $100,000 of paper cash; the demo user gets the seeded demo portfolio. Positions are revalued at the latest feed price (labelled with source and date); daily P&L uses the previous close and is N/A when one is missing | `code/backend/app/services/portfolio_service.py`, `code/backend/db/repositories/portfolio_repository.py`, `code/backend/tests/test_user_portfolios.py` | Working | Equity curve shows current holdings, not past trades                               |
-| Trading                             | Paper trading only, no broker. MARKET orders fill at the latest feed price plus 0.05% slippage; a background matcher fills LIMIT and STOP orders; optional commission; position limit on buys; no short selling                                                                                                                    | `code/backend/app/services/trading_service.py`, `code/backend/tests/test_trading_service.py`                                                           | Working | Broker connection                                                                  |
-| Backtests: momentum, mean reversion | Real rules through the `BacktestEngine` order simulator, on the market data feed's daily closes (delayed Yahoo Finance; labelled synthetic if the feed falls back)                                                                                                                                                                 | `code/backend/app/services/backtest_runner.py`, `backtest_prices.py`                                                                                   | Working | Daily bars only                                                                    |
-| Backtest: `rl_agent`                | DDPG portfolio agent on real daily closes of its `tickers` (default AAPL, MSFT, GOOGL, AMZN, NVDA): trains on the first 70%, validates on the next 10% and tests on the final 20%                                                                                                                                                  | `run_rl_agent_on_prices` in `backtest_runner.py`                                                                                                       | Working | DDPG only on real prices; no macro inputs (zeros); results depend on seed and feed |
-| Backtest: `ml_alpha`                | Trains a Transformer forecaster on 80% of real daily returns and trades its next-day forecast over the held-out 20%; one forecast per trading day                                                                                                                                                                                  | `run_ml_alpha_on_prices` in `backtest_runner.py`                                                                                                       | Working | Results vary between runs; may trade rarely                                        |
-| Strategy cards                      | Private strategies with run history; figures are N/A until a backtest completes, then show the latest run. Unmeasured strategies are backtested at startup                                                                                                                                                                         | `code/backend/app/services/strategy_service.py`, migration `006_unseed_strategy_figures.py`                                                            | Working | Walk-forward testing                                                               |
-| Risk metrics                        | Measured from a year of daily closes of current holdings: VaR, CVaR, Sharpe, Sortino, drawdown, volatility, beta, correlation and liquidity; stress scenarios are scaled by portfolio beta                                                                                                                                         | `code/backend/app/services/risk_service.py`, `code/backend/app/services/metrics.py`, `code/backend/tests/test_metrics.py`                              | Working | Counterparty risk is null for paper portfolios                                     |
-| Research papers                     | Published papers behind the code, with links and the files that use them                                                                                                                                                                                                                                                           | `code/backend/app/api/v1/routers/research.py`                                                                                                          | Working | None                                                                               |
-| Alternative data                    | Modules are listed as `not_connected`; no records are returned                                                                                                                                                                                                                                                                     | `code/backend/app/api/v1/routers/alternative_data.py`                                                                                                  | Partial | Connect live providers                                                             |
-| Web dashboard                       | 15 pages on a typed API client; shows the market-data source, N/A for unmeasured figures, and real-price research charts (equity, drawdown, yearly returns, stock table, correlations, trades)                                                                                                                                     | `web-frontend/src`, `src/components/ResearchResults.tsx`                                                                                               | Working | Research charts come from a stored dataset, refreshed with the chart script        |
-| Mobile app                          | Expo app covering the same areas as the web, including Strategies and Strategy Lab                                                                                                                                                                                                                                                 | `mobile-frontend`                                                                                                                                      | Working | Notifications, profile editing                                                     |
-| Research library                    | Risk, execution and analytics modules, mostly not called by the API; several market-data connectors are stubs                                                                                                                                                                                                                      | `code/backend/risk`, `code/backend/execution`, `code/backend/analytics`, `code/backend/market_data/connectors`                                         | Partial | Wire in what is used, remove or label the rest                                     |
-| README charts and strategy table    | Built from stored Yahoo Finance data with the app's backtest code; reproducible and checked by tests                                                                                                                                                                                                                               | `scripts/generate_readme_charts.py`, `code/backend/tests/test_readme_charts.py`                                                                        | Working | Model strategies are not in the fixed table                                        |
+| Feature                 | Status  | What works today                          | Still missing                     |
+| :---------------------- | :-----: | :---------------------------------------- | :-------------------------------- |
+| **Market data**         | Working | Delayed quotes and history with fallback  | No bid or ask prices              |
+| **Authentication**      | Working | Token sign-in, logout and login limits    | Cookie-based web sessions         |
+| **User accounts**       | Working | Database accounts with hashed passwords   | Roles and password reset          |
+| **Portfolio**           | Working | One paper portfolio and cash per user     | Trade-based equity history        |
+| **Trading**             | Working | Paper market, limit and stop orders       | Live broker connection            |
+| **Rule backtests**      | Working | Momentum and mean reversion on real data  | Intraday price bars               |
+| **`rl_agent` backtest** | Working | DDPG agent tested on held-out prices      | Macro inputs and PPO              |
+| **`ml_alpha` backtest** | Working | Transformer forecasts on held-out prices  | Reproducible training             |
+| **Strategy cards**      | Working | Private strategies with run history       | Walk-forward testing              |
+| **Risk metrics**        | Working | Measured risk and stress scenarios        | Counterparty risk                 |
+| **Research papers**     | Working | Published papers linked to the code       | None                              |
+| **Alternative data**    | Partial | Modules listed as `not_connected`         | Live data providers               |
+| **Web dashboard**       | Working | All screens, with real-price charts       | Automatic chart data refresh      |
+| **Mobile app**          | Working | Web feature areas, including Strategy Lab | Notifications and profile editing |
+| **Research library**    | Partial | Risk, execution and analytics modules     | API integration and cleanup       |
+| **README charts**       | Working | Reproducible charts from stored data      | Model strategies in the table     |
+
+<details>
+<summary>Source files behind each feature</summary>
+
+| Feature             | Source files                                                                                                                                                                                                                       |
+| :------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Market data         | [market_data_service.py](code/backend/app/services/market_data_service.py)<br>[test_market_data_service.py](code/backend/tests/test_market_data_service.py)                                                                        |
+| Authentication      | [authentication.py](code/backend/infrastructure/auth/authentication.py)<br>[**init**.py](code/backend/app/api/dependencies/__init__.py)<br>[test_auth.py](code/backend/tests/test_auth.py)                                         |
+| User accounts       | [user.py](code/backend/db/models/user.py)<br>[user_repository.py](code/backend/db/repositories/user_repository.py)                                                                                                                 |
+| Portfolio           | [portfolio_service.py](code/backend/app/services/portfolio_service.py)<br>[portfolio_repository.py](code/backend/db/repositories/portfolio_repository.py)<br>[test_user_portfolios.py](code/backend/tests/test_user_portfolios.py) |
+| Trading             | [trading_service.py](code/backend/app/services/trading_service.py)<br>[test_trading_service.py](code/backend/tests/test_trading_service.py)                                                                                        |
+| Rule backtests      | [backtest_runner.py](code/backend/app/services/backtest_runner.py)<br>[backtest_prices.py](code/backend/app/services/backtest_prices.py)                                                                                           |
+| `rl_agent` backtest | [backtest_runner.py](code/backend/app/services/backtest_runner.py)                                                                                                                                                                 |
+| `ml_alpha` backtest | [backtest_runner.py](code/backend/app/services/backtest_runner.py)                                                                                                                                                                 |
+| Strategy cards      | [strategy_service.py](code/backend/app/services/strategy_service.py)                                                                                                                                                               |
+| Risk metrics        | [risk_service.py](code/backend/app/services/risk_service.py)<br>[metrics.py](code/backend/app/services/metrics.py)<br>[test_metrics.py](code/backend/tests/test_metrics.py)                                                        |
+| Research papers     | [research.py](code/backend/app/api/v1/routers/research.py)                                                                                                                                                                         |
+| Alternative data    | [alternative_data.py](code/backend/app/api/v1/routers/alternative_data.py)                                                                                                                                                         |
+| Web dashboard       | [src](web-frontend/src)<br>[ResearchResults.tsx](web-frontend/src/components/ResearchResults.tsx)                                                                                                                                  |
+| Mobile app          | [mobile-frontend](mobile-frontend)                                                                                                                                                                                                 |
+| Research library    | [risk](code/backend/risk)<br>[execution](code/backend/execution)<br>[analytics](code/backend/analytics)<br>[connectors](code/backend/market_data/connectors)                                                                       |
+| README charts       | [generate_readme_charts.py](scripts/generate_readme_charts.py)<br>[test_readme_charts.py](code/backend/tests/test_readme_charts.py)                                                                                                |
+
+</details>
 
 ### Application tier
 
@@ -167,20 +198,34 @@ Status: **Working** (does what it says), **Partial** (works with gaps).
 
 ## Market Data Providers
 
-| Provider                                                                                          | Data available                                                                                 | Integration status                                                                                                | Cost                                                 | Limitations                                                                                                   |
-| :------------------------------------------------------------------------------------------------ | :--------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
-| Yahoo Finance (via `yfinance`)                                                                    | Daily and intraday (1 h, 5 min) price history and delayed quotes, split- and dividend-adjusted | Primary source of the market-data API and of the README charts                                                    | Free, no API key                                     | Unofficial and delayed, never real-time; informal rate limits; adjusted history can be revised; no bid or ask |
-| Polygon                                                                                           | Previous-day aggregate (open, high, low, close, volume) per ticker                             | Used for quotes only, when `POLYGON_API_KEY` is set and Yahoo Finance is unavailable                              | Needs an API key; check the provider's current plans | End of day only in this integration; no history                                                               |
-| Synthetic generator                                                                               | Deterministic generated prices for the tracked tickers                                         | Fallback when providers fail (`MARKET_DATA_SOURCE=auto`) or on request (`synthetic`); always labelled `synthetic` | Free                                                 | Not market data; never use it as evidence of performance                                                      |
-| Other connectors (Alpha Vantage, Bloomberg, FRED, IEX Cloud, Intrinio, Quandl, Refinitiv, Tiingo) | Connector classes in `code/backend/market_data/connectors`                                     | Not wired into the API. Alpha Vantage, Bloomberg, FRED and IEX Cloud are stubs that return fixed values           | Most need paid accounts                              | Not verified                                                                                                  |
+| Provider             | Data                | Used when      | Cost    | Limitation            |
+| :------------------- | :------------------ | :------------- | :------ | :-------------------- |
+| **Yahoo Finance**    | Quotes and history  | By default     | Free    | Delayed, rate limited |
+| **Polygon**          | Previous-day quotes | Yahoo fails    | API key | No history            |
+| **Synthetic**        | Generated prices    | All else fails | Free    | Not real data         |
+| **Other connectors** | Varies              | Not connected  | Varies  | Not verified          |
 
-Configuration and behaviour on failure are described in [docs/CONFIGURATION.md](docs/CONFIGURATION.md) and [docs/API.md](docs/API.md).
+- **Yahoo Finance:** uses `yfinance` for daily, hourly and 5-minute history, plus README chart data. No bid or ask; adjusted history can change.
+- **Polygon:** requires `POLYGON_API_KEY`.
+- **Synthetic:** also available on request. Always labelled `synthetic`.
+- **Others:** Alpha Vantage, Bloomberg, FRED and IEX Cloud (stubs), plus Intrinio, Quandl, Refinitiv and Tiingo.
+
+See [configuration](docs/CONFIGURATION.md) and [API](docs/API.md) docs for details.
 
 ## Strategy Comparison
 
-Backtests of the app's rule-based strategies on real daily SPY prices from Yahoo Finance, run with the app's own code (`run_rule_based_on_prices` in `code/backend/app/services/backtest_runner.py`): the same rules, `BacktestEngine` simulator and metric formulas as the backtest API. Each strategy starts with $100,000, pays 0.1% commission and 1 bp slippage per trade, and is either fully invested in SPY or in cash. Signals use each day's close and orders fill at that close.
+Rule-based strategies backtested on daily SPY prices with the app's own engine.
 
-These are historical simulations with untuned default parameters, not a record of real trading and not a prediction. Sharpe is the annualised mean daily return divided by the annualised volatility, with a risk-free rate of 0. A completed trade is one buy followed by one sell. The table is written by `scripts/generate_readme_charts.py`; do not edit it by hand.
+| Setting           | Value                          |
+| :---------------- | :----------------------------- |
+| Starting capital  | $100,000                       |
+| Costs per trade   | 0.1% commission, 1 bp slippage |
+| Position          | Fully in SPY or in cash        |
+| Signals and fills | Daily close                    |
+| Sharpe ratio      | Annualised, 0% risk-free rate  |
+| Completed trade   | One buy and one sell           |
+
+These are historical simulations with untuned parameters, not real trading results or predictions. The results table below is generated by `scripts/generate_readme_charts.py`.
 
 <!-- generated:strategy-table:start -->
 
@@ -198,7 +243,16 @@ The fixed SPY table excludes the model strategies. See the [separate DDPG sensit
 
 ## Charts
 
-Every chart below is drawn from real observations, not illustrative values. Unless stated otherwise the data is daily split- and dividend-adjusted closes from **Yahoo Finance** via `yfinance` for SPY and the ten tickers the app tracks, from **2021-01-04 to 2025-12-31** (1,255 trading days), retrieved on 2026-12-18. It is end-of-day data from a free, unofficial source, not real-time.
+Every chart is drawn from real observations. Unless stated otherwise:
+
+| Data      | Detail                                            |
+| :-------- | :------------------------------------------------ |
+| Source    | Yahoo Finance via `yfinance`, free and unofficial |
+| Prices    | Daily closes, split and dividend adjusted         |
+| Tickers   | SPY and the ten tracked tickers                   |
+| Period    | 2021-01-04 to 2025-12-31 (1,255 trading days)     |
+| Retrieved | 2026-12-18                                        |
+| Freshness | End of day, not real-time                         |
 
 | What                                                | Where                                                                                      |
 | :-------------------------------------------------- | :----------------------------------------------------------------------------------------- |
@@ -208,13 +262,13 @@ Every chart below is drawn from real observations, not illustrative values. Unle
 | Daily strategy equity                               | [docs/assets/charts/data/strategy_equity.csv](docs/assets/charts/data/strategy_equity.csv) |
 | Generator                                           | [scripts/generate_readme_charts.py](scripts/generate_readme_charts.py)                     |
 
-To regenerate, from the repository root with the backend requirements installed:
+To regenerate, run from the repository root with the backend requirements installed:
 
-```bash
-python scripts/generate_readme_charts.py            # rebuild charts, metrics and the table from the stored dataset
-python scripts/generate_readme_charts.py --refresh  # download the dataset again from Yahoo Finance first
-python scripts/generate_readme_charts.py --check    # verify the dataset checksum, metrics and README table; writes nothing
-```
+| Command                                              | Action                                |
+| :--------------------------------------------------- | :------------------------------------ |
+| `python scripts/generate_readme_charts.py`           | Rebuild from the stored dataset       |
+| `python scripts/generate_readme_charts.py --refresh` | Download the data again, then rebuild |
+| `python scripts/generate_readme_charts.py --check`   | Verify data and table; writes nothing |
 
 The script validates the data before using it (no missing values, duplicate or out-of-order dates, gaps longer than six days, or non-positive prices) and stops with an error instead of filling anything in. Rebuilding from the stored dataset produces identical files. A `--refresh` can shift values slightly, because Yahoo revises adjusted history after dividends and splits.
 
@@ -295,7 +349,11 @@ Change in SPY's adjusted close per calendar month, with each year's return on th
 
 ## Installation and Setup
 
-Prerequisites: Python 3.10+ and Node.js 20+ (the web frontend uses Vite 7, which needs Node 20.19 or newer). Docker is optional.
+| Prerequisite | Version    | Note                              |
+| :----------- | :--------- | :-------------------------------- |
+| Python       | 3.10+      | Backend and research code         |
+| Node.js      | 20+        | Web needs 20.19 or newer (Vite 7) |
+| Docker       | Any recent | Optional                          |
 
 ```bash
 git clone https://github.com/quantsingularity/AlphaMind.git
@@ -319,20 +377,23 @@ The backend requirements include PyTorch and TensorFlow, so the first install is
 
 ## Running the Stack
 
-```bash
-# 1) Backend (from code/backend, venv active)
-python -m main                # serves http://0.0.0.0:8000, docs at /docs
+| Service     | Run from          | Command          | Access                        |
+| :---------- | :---------------- | :--------------- | :---------------------------- |
+| **Backend** | `code/backend`    | `python -m main` | `http://localhost:8000`       |
+| **Web**     | `web-frontend`    | `npm run dev`    | `http://localhost:3000`       |
+| **Mobile**  | `mobile-frontend` | `npm start`      | `w` web, `a` Android, `i` iOS |
 
-# 2) Web dashboard (from web-frontend)
-npm run dev                   # http://localhost:3000, proxies /api to :8000
+Activate the virtual environment before starting the backend. The web app proxies `/api` to port 8000.
 
-# 3) Mobile app (from mobile-frontend)
-npm start                     # press w for web, a for Android, i for iOS
-```
+The mobile app picks its API address automatically. Set `EXPO_PUBLIC_API_BASE_URL` to override it.
 
-The web dashboard proxies API calls to port 8000. The mobile app resolves the API base URL automatically: on web it uses the host the app was opened from (so a LAN address reaches a backend on the same machine), on the Android emulator it uses `10.0.2.2:8000`, and otherwise `localhost:8000`. Override it with `EXPO_PUBLIC_API_BASE_URL`.
+| Mobile platform  | API address                  |
+| :--------------- | :--------------------------- |
+| Web              | Host the app was opened from |
+| Android emulator | `10.0.2.2:8000`              |
+| Other            | `localhost:8000`             |
 
-For a fuller local environment, a Compose file in `code/backend` starts the API together with PostgreSQL, Redis, and Kafka:
+For a fuller local environment, Docker Compose starts the API with PostgreSQL, Redis and Kafka:
 
 ```bash
 cd code/backend
@@ -343,7 +404,11 @@ See [docs/USAGE.md](docs/USAGE.md) and [docs/CONFIGURATION.md](docs/CONFIGURATIO
 
 ## API Surface
 
-Base URL `http://localhost:8000`. Interactive docs are at `/docs` (Swagger) and `/redoc`.
+| Resource     | Address                 |
+| :----------- | :---------------------- |
+| Base URL     | `http://localhost:8000` |
+| Swagger docs | `/docs`                 |
+| ReDoc        | `/redoc`                |
 
 | Group            | Prefix                     | Endpoints                                                                                                                                                         |
 | :--------------- | :------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -435,7 +500,15 @@ Run each command from the directory shown. All four suites run in CI, and the ba
 
 ### Test baseline
 
-These counts predate the latest web and mobile features, so current totals are higher. Measured locally on 2026-12-18 (Python 3.12.3, Node 26.15) with the full `requirements.txt` installed, including PyTorch 2.16 (CPU), TensorFlow 2.16.2, Keras 3.15, Gymnasium, Stable-Baselines3 and yfinance 0.2.66. The backend suite runs offline: `conftest.py` sets `MARKET_DATA_SOURCE=synthetic`, and the Yahoo Finance code path is tested against a fake provider.
+These counts predate the latest web and mobile features, so current totals are higher.
+
+| Environment     | Value                                             |
+| :-------------- | :------------------------------------------------ |
+| Measured        | 2026-12-18, locally                               |
+| Runtimes        | Python 3.12.3, Node 26.15                         |
+| ML libraries    | PyTorch 2.16 (CPU), TensorFlow 2.16.2, Keras 3.15 |
+| Other libraries | Gymnasium, Stable-Baselines3, yfinance 0.2.66     |
+| Network         | Backend tests run offline on synthetic data       |
 
 | Suite     | Total | Passed | Failed | Skipped | Notes                                                          |
 | :-------- | ----: | -----: | -----: | ------: | :------------------------------------------------------------- |
@@ -446,7 +519,13 @@ These counts predate the latest web and mobile features, so current totals are h
 
 ## CI/CD Pipeline
 
-GitHub Actions (`.github/workflows/cicd.yml`) runs on pushes and pull requests to `main` and `develop`, and on manual dispatch. Every job after the first depends on **Code Quality Checks**, so the other seven run in parallel once formatting passes.
+| Setting          | Value                                                 |
+| :--------------- | :---------------------------------------------------- |
+| Workflow         | `.github/workflows/cicd.yml`                          |
+| Triggers         | Push and pull request to `main` and `develop`; manual |
+| Order            | Code quality first, then seven jobs in parallel       |
+| Coverage reports | Kept for 30 days                                      |
+| Build artifacts  | Kept for 7 days                                       |
 
 | #   | Job                          | Depends on          | What it does                                                                                                                                                          |
 | :-- | :--------------------------- | :------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -459,7 +538,7 @@ GitHub Actions (`.github/workflows/cicd.yml`) runs on pushes and pull requests t
 | 7   | Infrastructure Validation    | Code Quality Checks | Terraform, Kubernetes (base and all overlays), and Ansible validation, plus yamllint, Docker Compose and Dockerfile checks, a frontend image build, and a secret scan |
 | 8   | Scripts Validation           | Code Quality Checks | ShellCheck, syntax, shebang, and executable-bit checks on every shell script, plus a `--help` smoke test for the CLI scripts                                          |
 
-Coverage reports are kept for 30 days and build artifacts for 7 days. The step-by-step breakdown of each job is in [.github/readme/README.md](.github/readme/README.md).
+Each job is described step by step in [.github/readme/README.md](.github/readme/README.md).
 
 ## Documentation
 
@@ -495,7 +574,11 @@ Coverage reports are kept for 30 days and build artifacts for 7 days. The step-b
 | **Infrastructure** | Pending | Validate the new nginx security headers.     | The configs have not been tested with nginx.  |
 | **Risk**           | Blocked | Measure counterparty risk for live trading.  | A broker connection is needed for this work.  |
 
-**Partial:** some of the work is done. **Pending:** not started. **Blocked:** needs an outside service.
+| Status  | Meaning                  |
+| :------ | :----------------------- |
+| Partial | Some of the work is done |
+| Pending | Not started              |
+| Blocked | Needs an outside service |
 
 ## Contributing
 
