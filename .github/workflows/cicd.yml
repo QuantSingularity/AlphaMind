@@ -573,29 +573,6 @@ jobs:
           sys.exit(1 if problems else 0)
           PY
       # ---- Ansible ------------------------------------------
-      - name: Cache Ansible collections
-        id: ansible_cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.ansible/collections
-          key: ansible-${{ runner.os }}-${{ hashFiles('infrastructure/ansible/requirements.yml') }}
-
-      - name: Install Ansible collections
-        if: steps.ansible_cache.outputs.cache-hit != 'true'
-        working-directory: infrastructure/ansible
-        run: |
-          set -euo pipefail
-          for attempt in 1 2 3 4 5; do
-            if ansible-galaxy collection install -r requirements.yml -p "$HOME/.ansible/collections"; then
-              exit 0
-            fi
-            if [ "$attempt" -lt 5 ]; then
-              echo "::warning::Ansible Galaxy install attempt $attempt failed, retrying in $((attempt * 15))s"
-              sleep $((attempt * 15))
-            fi
-          done
-          exit 1
-
       - name: Ansible syntax check
         working-directory: infrastructure/ansible
         run: |
