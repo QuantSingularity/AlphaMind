@@ -15,12 +15,12 @@ FastAPI dependency factories are provided here so routers can stay thin:
 
 from __future__ import annotations
 
+from app.api.dependencies import get_current_user
 from app.services.market_data_service import MarketDataService
 from app.services.portfolio_service import PortfolioService
 from app.services.risk_service import RiskService
 from app.services.strategy_service import StrategyService
 from app.services.trading_service import TradingService
-from app.api.dependencies import get_current_user
 from db.session import get_db
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession

@@ -15,18 +15,10 @@ filtering silently dropped it from every response and the chart never had
 data).
 """
 
-from typing import Optional, List
+from typing import List, Optional
 
-from app.services import (
-    StrategyService,
-    get_market_data_service,
-    get_strategy_service,
-)
-from app.services.backtest_prices import (
-    FEED_STRATEGIES,
-    SIMULATED_SOURCE,
-    run_on_feed,
-)
+from app.services import StrategyService, get_market_data_service, get_strategy_service
+from app.services.backtest_prices import FEED_STRATEGIES, SIMULATED_SOURCE, run_on_feed
 from app.services.backtest_runner import run_backtest_detailed
 from app.services.market_data_service import MarketDataError, MarketDataService
 from fastapi import APIRouter, Depends, HTTPException
@@ -202,7 +194,8 @@ async def compare_spy(
     """Run a fresh comparison on a single SPY snapshot without changing cards."""
     import asyncio
     from datetime import datetime, timezone
-    from app.services.backtest_prices import daily_prices, RULE_BASED
+
+    from app.services.backtest_prices import RULE_BASED, daily_prices
     from app.services.backtest_runner import run_rule_based_on_prices
 
     try:

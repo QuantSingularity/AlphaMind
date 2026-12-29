@@ -28,10 +28,7 @@ from typing import Any, Dict, List, Optional
 from app.services.market_data_service import MarketDataError, MarketDataService
 from db.models.order import Order
 from db.repositories.order_repository import OrderRepository
-from db.repositories.portfolio_repository import (
-    DEMO_PORTFOLIO_ID,
-    PortfolioRepository,
-)
+from db.repositories.portfolio_repository import DEMO_PORTFOLIO_ID, PortfolioRepository
 from db.repositories.position_repository import PositionRepository
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession

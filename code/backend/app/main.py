@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import AsyncIterator
 
+from app.api.dependencies import get_current_user
 from app.api.v1.routers import (
     alternative_data,
     backtest,
@@ -29,7 +30,6 @@ from db.session import AsyncSessionLocal, create_all_tables
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from app.api.dependencies import get_current_user
 from infrastructure.auth.authentication import router as auth_router
 
 logging.basicConfig(

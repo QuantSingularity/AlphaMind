@@ -1,13 +1,13 @@
 """Trading strategies router - full CRUD + activate/deactivate + backtests."""
 
 import re
-from sqlalchemy.exc import IntegrityError
 from typing import Any, Dict, List, Optional
 
 from app.services import StrategyService, get_strategy_service
 from app.services.strategy_service import run_backtest_in_background
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
 
 router = APIRouter()
 

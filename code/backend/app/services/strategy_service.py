@@ -18,9 +18,9 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List
 
 from db.models.strategy import Strategy
-from sqlalchemy import select, or_
 from db.repositories.backtest_repository import BacktestRepository
 from db.repositories.strategy_repository import StrategyRepository
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)
