@@ -6,13 +6,13 @@ from typing import Any, Dict, Optional
 
 import bcrypt
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from db.models.login_failure import LoginFailure
 from db.models.revoked_token import RevokedToken
 from db.models.user import User
 from db.repositories.user_repository import UserRepository
 from db.session import get_db
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession

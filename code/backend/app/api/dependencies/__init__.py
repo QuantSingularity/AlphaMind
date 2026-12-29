@@ -4,11 +4,11 @@ FastAPI dependency injection utilities for AlphaMind.
 
 from typing import Any, Dict
 
+from db.models.portfolio import Portfolio
+from db.repositories.portfolio_repository import PortfolioRepository
 from db.session import get_db
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from db.models.portfolio import Portfolio
-from db.repositories.portfolio_repository import PortfolioRepository
 from infrastructure.auth.authentication import DEMO_USERNAME, get_auth_system
 from sqlalchemy.ext.asyncio import AsyncSession
 

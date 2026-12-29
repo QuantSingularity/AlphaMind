@@ -39,11 +39,10 @@ backtest is reproducible given the same inputs.
 from __future__ import annotations
 
 import logging
+import threading
 from typing import Any, Dict, List, Optional, TypedDict
 
-import threading
 import numpy as np
-
 import pandas as pd
 from app.services import metrics
 from app.services.synthetic_market_data import generate_ohlcv
@@ -492,11 +491,10 @@ def run_rl_agent_on_prices(
     test window. PPO is not offered on real prices (its environment differs),
     so ``algorithm`` is always ``ddpg`` here.
     """
+    import torch
     from ai_models.agents import DDPGTradingAgent
     from ai_models.config import DDPGConfig, TradingEnvConfig
     from ai_models.environments import TradingEnvironment
-
-    import torch
 
     closes = closes.sort_index().dropna()
     volumes = volumes.reindex(closes.index).fillna(0.0)

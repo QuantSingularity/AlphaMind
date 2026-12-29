@@ -8,11 +8,10 @@ back); SIMULATED_SOURCE remains for callers that still simulate.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Dict, Tuple
 
 import pandas as pd
-import asyncio
-
 from app.services.backtest_runner import (
     run_ml_alpha_on_prices,
     run_rl_agent_on_prices,
