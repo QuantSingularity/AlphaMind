@@ -451,8 +451,8 @@ build_mobile_frontend() {
     # For React Native
     if [[ -d "android" && -d "ios" ]]; then
       print_info "Cleaning React Native build cache..."
-      rm -rf $TMPDIR/react-* || true
-      rm -rf $TMPDIR/metro-* || true
+      rm -rf "${TMPDIR:-/tmp}"/react-* || true
+      rm -rf "${TMPDIR:-/tmp}"/metro-* || true
       rm -rf node_modules/.cache
     fi
   fi
