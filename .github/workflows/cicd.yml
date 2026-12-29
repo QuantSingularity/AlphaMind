@@ -155,9 +155,7 @@ jobs:
 
     env:
       AI_MODELS_DIR: code/ai_models
-      # ai_models is imported as a top-level package, so code/ must be on the path.
       PYTHONPATH: ${{ github.workspace }}/code
-      # Keep TensorFlow quiet and make sure nothing tries to use a GPU on the runner.
       TF_CPP_MIN_LOG_LEVEL: "2"
       CUDA_VISIBLE_DEVICES: ""
 
@@ -172,9 +170,6 @@ jobs:
           cache: "pip"
           cache-dependency-path: code/backend/requirements.txt
 
-      # ai_models has no requirements file of its own; the backend pins the
-      # same stack it needs (numpy, pandas, scipy, scikit-learn, matplotlib,
-      # seaborn, torch, tensorflow, gymnasium, stable-baselines3).
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip setuptools wheel
